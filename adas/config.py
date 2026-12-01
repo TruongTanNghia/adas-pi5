@@ -133,8 +133,14 @@ DEFAULTS: dict[str, Any] = {
     },
     "gps": {
         "source": "serial",         # serial | sim | none
-        "port": "/dev/ttyAMA0",
-        "baud": 9600,
+        "port": "auto",             # auto: USB -> UART chân 8/10 (Pi 5: ttyAMA0, Pi 4: serial0)
+        "baud": 9600,               # baud thử đầu tiên (u-blox mặc định 9600); tự dò 9600/38400/115200
+        "ublox": {
+            "enabled": True,        # cấu hình module u-blox (NEO-6M/7M/M8N) mỗi lần khởi động
+            "rate_hz": 5,           # số lần cập nhật vị trí mỗi giây (mặc định module: 1)
+            "baud": 38400,          # đổi baud cho đủ băng thông ở 5 Hz
+            "automotive": True,     # chế độ động học "ô tô": vị trí/hướng mượt hơn khi chạy xe
+        },
         "sim_start": [10.77985, 106.69900],
         "sim_speed_kmh": 35.0,
         "sim_noise_m": 0.0,
@@ -191,7 +197,31 @@ DEFAULTS: dict[str, Any] = {
         "jpeg_quality": 70,
         "ws_hz": 5,
     },
+    "board": "auto",                # auto | pi5 | pi4 | other – chọn khối profiles.<board> áp thêm
+    "profiles": {
+        "pi4": {                    # Raspberry Pi 4: CPU chậm hơn Pi 5 khoảng 2–3 lần
+            "models": {
+                "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
+                "signs": {"every_n_frames": 3},
+            },
+            "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},
+        },
+    },
 }
+
+
+def detect_board(model_file: str = "/proc/device-tree/model") -> str:
+    """'pi5' | 'pi4' | 'pi' (Pi khác) | 'other' (PC)."""
+    try:
+        with open(model_file, "rb") as f:
+            model = f.read().decode("ascii", errors="ignore").replace("\x00", "")
+    except OSError:
+        return "other"
+    if "Raspberry Pi 5" in model or "Compute Module 5" in model or "Raspberry Pi 500" in model:
+        return "pi5"
+    if "Raspberry Pi 4" in model or "Compute Module 4" in model or "Raspberry Pi 400" in model:
+        return "pi4"
+    return "pi" if "Raspberry Pi" in model else "other"
 
 
 def deep_merge(base: dict, override: dict) -> dict:
@@ -220,6 +250,15 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
         with open(cfg_path, "r", encoding="utf-8") as f:
             user = yaml.safe_load(f) or {}
     cfg = deep_merge(DEFAULTS, user)
+
+    # cấu hình riêng theo loại máy (config.yaml -> profiles.pi4 ...) áp lên trên cùng
+    board = str(cfg.get("board") or "auto")
+    if board == "auto":
+        board = detect_board()
+    cfg["_board"] = board
+    prof = (cfg.get("profiles") or {}).get(board)
+    if prof:
+        cfg = deep_merge(cfg, prof)
 
     nav = cfg["navigation"]
     nav["routes_api_key"] = os.environ.get("GOOGLE_ROUTES_API_KEY", nav.get("routes_api_key") or "")

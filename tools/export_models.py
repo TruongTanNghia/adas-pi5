@@ -21,18 +21,26 @@ def main():
     ap.add_argument("--imgsz", type=int, default=cfg["models"]["objects"]["imgsz"])
     a = ap.parse_args()
 
+    import tempfile
+
     from ultralytics import YOLO
     src = Path(a.model)
     if not src.exists() and (ROOT / "models" / a.model).exists():
         src = ROOT / "models" / a.model
-    model = YOLO(str(src))
-    out = Path(model.export(format="ncnn", imgsz=a.imgsz))
     name = (a.name or Path(a.model).stem) + "_ncnn_model"
     dst = ROOT / "models" / name
-    if dst.resolve() != out.resolve():
+    # Ultralytics ghi kết quả cạnh file .pt (models/yolo26n_ncnn_model) -> xuất trong thư mục tạm
+    # để không ghi đè model NCNN đang dùng khi xuất bản imgsz khác
+    with tempfile.TemporaryDirectory() as tmp:
+        if src.exists():
+            work = Path(tmp) / src.name
+            shutil.copy2(src, work)
+        else:
+            work = Path(a.model)          # tên chuẩn -> Ultralytics tự tải
+        out = Path(YOLO(str(work)).export(format="ncnn", imgsz=a.imgsz))
         if dst.exists():
             shutil.rmtree(dst)
-        shutil.move(str(out), dst)
+        shutil.copytree(out, dst)
     print(f"✅ Đã xuất: {dst}  (imgsz={a.imgsz})")
 
 

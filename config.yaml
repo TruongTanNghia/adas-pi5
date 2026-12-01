@@ -1,5 +1,5 @@
 # ==================================================================
-#  CẤU HÌNH THIẾT BỊ CẢNH BÁO GIAO THÔNG (kiểu Vietmap) – Raspberry Pi 5
+#  CẤU HÌNH THIẾT BỊ CẢNH BÁO GIAO THÔNG (kiểu Vietmap) – Raspberry Pi 5 / Pi 4
 #  Mọi khoá bỏ trống sẽ lấy giá trị mặc định trong adas/config.py
 # ==================================================================
 
@@ -69,8 +69,13 @@ risk:
 
 gps:
   source: serial        # serial (module GPS) | sim (giả lập để test) | none
-  port: /dev/ttyAMA0    # UART GPIO14/15 trên Pi 5. GPS USB: /dev/ttyACM0 hoặc /dev/ttyUSB0
-  baud: 9600            # NEO-6M/M8N mặc định 9600
+  port: auto            # auto: tự dò GPS USB rồi UART chân 8/10 (Pi 5: /dev/ttyAMA0 · Pi 4: /dev/serial0)
+  baud: 9600            # baud thử đầu tiên; tự dò thêm 38400 / 115200
+  ublox:                # NEO-6M / NEO-M8N: cấu hình lại mỗi lần khởi động
+    enabled: true
+    rate_hz: 5          # 5 vị trí/giây (module mặc định chỉ 1 vị trí/giây)
+    baud: 38400         # đủ băng thông cho 5 Hz
+    automotive: true    # chế độ động học "ô tô"
   sim_start: [10.77985, 106.69900]   # vị trí giả lập (Nhà thờ Đức Bà, TP.HCM)
   sim_speed_kmh: 35
 
@@ -113,3 +118,14 @@ web:
   stream_width: 960     # độ rộng video gửi lên giao diện
   stream_fps: 15
   jpeg_quality: 70
+
+# ------------------------------------------------------------------
+#  THEO LOẠI MÁY – tự nhận Pi 4 / Pi 5, áp thêm khối profiles.<loại> lên trên các mục ở trên
+# ------------------------------------------------------------------
+board: auto             # auto | pi5 | pi4 | other
+profiles:
+  pi4:                  # Raspberry Pi 4 (CPU chậm hơn Pi 5 khoảng 2–3 lần)
+    models:
+      objects: {path: models/yolo26n_320_ncnn_model, imgsz: 320}   # model đèn giao thông xuất sẵn ở 320
+      signs: {every_n_frames: 3}                                   # biển báo: chạy 1 trong 3 khung
+    web: {stream_width: 800, stream_fps: 10, jpeg_quality: 65}

@@ -1,4 +1,4 @@
-# 🚦 Thiết bị cảnh báo giao thông kiểu Vietmap trên Raspberry Pi 5
+# 🚦 Thiết bị cảnh báo giao thông kiểu Vietmap trên Raspberry Pi 5 / Pi 4
 
 Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh báo + camera AI** để:
 
@@ -36,24 +36,43 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
 
 | Linh kiện | Gợi ý | Ghi chú |
 | --- | --- | --- |
-| Raspberry Pi 5 | 4–8 GB | **Bắt buộc có Active Cooler** khi chạy AI liên tục |
+| Raspberry Pi | **Pi 5** (khuyên dùng) hoặc **Pi 4** 4–8 GB | Có tản nhiệt + quạt khi chạy AI liên tục. Pi 4: xem mục 1.2 |
 | GPS | u-blox NEO-M8N / NEO-6M (UART) hoặc GPS USB (VK-162) | **Bắt buộc** – mọi cảnh báo tốc độ/camera dựa trên GPS. Anten đặt gần kính |
 | Camera | Camera Module 3 (66°) hoặc Wide (102°) | **Tuỳ chọn** – để đọc biển thật và tự học. Webcam USB cũng được |
 | Màn hình | 7" HDMI 1024×600 / Touch Display 2 | Giao diện tự co giãn 800×480 → 1920×1080, xem được trên điện thoại |
-| Loa | Loa USB, loa màn hình HDMI hoặc Bluetooth | **Pi 5 không có jack 3.5 mm** |
-| Nguồn | DC-DC 12V → 5.1V **5A** cổng USB-C | Nguồn yếu → Pi giảm xung |
+| Loa | Loa USB, loa màn hình HDMI hoặc Bluetooth | **Pi 5 không có jack 3.5 mm** (Pi 4 có) |
+| Nguồn | DC-DC 12V → 5.1V cổng USB-C: **5A** cho Pi 5, **3A** cho Pi 4 | Nguồn yếu → Pi giảm xung |
 | Mạng | Wi-Fi điện thoại / USB 4G | Chỉ cần cho Google Maps. **Cảnh báo tốc độ, camera, biển báo chạy offline** |
 
-### Đấu GPS UART (NEO-6M / NEO-M8N)
+### 1.1 Đấu GPS UART (NEO-6M / NEO-M8N) – giống nhau trên Pi 4 và Pi 5
 
-| Module GPS | Raspberry Pi 5 (chân header) |
+| Module GPS | Raspberry Pi (chân header) |
 | --- | --- |
 | VCC | Pin 1 (3.3 V) – hoặc Pin 2 (5 V) nếu module có ổn áp |
 | GND | Pin 6 |
 | TX  | **Pin 10 – GPIO15 (RXD)** |
 | RX  | **Pin 8 – GPIO14 (TXD)** |
 
-GPS USB: chỉ cần cắm, đổi `gps.port` thành `/dev/ttyACM0` (hoặc `/dev/ttyUSB0`).
+GPS USB: chỉ cần cắm. Mặc định `gps.port: auto` tự dò: GPS USB → UART chân 8/10 (**Pi 5: `/dev/ttyAMA0`, Pi 4: `/dev/serial0`**)
+và tự dò baud 9600 / 38400 / 115200.
+
+**GPS có cập nhật vị trí liên tục không?** Có. Module u-blox gửi vị trí **liên tục**, mặc định **1 lần/giây (1 Hz)** –
+ở 60 km/h tức mỗi 16,7 m có một vị trí mới. Khi khởi động, chương trình tự cấu hình module lên **5 Hz** (mỗi 3,3 m),
+chế độ động học "ô tô", chỉ giữ câu RMC + GGA và đổi baud lên 38400 cho đủ băng thông (`gps.ublox` trong `config.yaml`).
+Module không lưu cấu hình khi mất nguồn lâu nên mỗi lần chạy đều cấu hình lại. Kiểm tra bằng
+`python tools/gps_monitor.py` – cột **Hz** là số vị trí nhận được mỗi giây (dashboard cũng hiện ở thanh trạng thái).
+
+### 1.2 Dùng Raspberry Pi 4
+
+Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự nhận Pi 4** (`board: auto`) và áp khối
+`profiles.pi4` trong `config.yaml`:
+
+| Khác biệt | Pi 4 | Đã xử lý |
+| --- | --- | --- |
+| UART chân 8/10 | `/dev/ttyAMA0` là của **Bluetooth**; chân 8/10 chỉ có mini-UART (`/dev/ttyS0`) | `./install.sh --uart` thêm `enable_uart=1` + `dtoverlay=disable-bt` → GPS ở `/dev/serial0`; `gps.port: auto` tự chọn đúng. Bluetooth onboard bị tắt → dùng loa jack 3.5 mm / USB / HDMI |
+| CPU chậm hơn Pi 5 khoảng 2–3 lần | YOLO đèn giao thông ~90–130 ms/khung (ước tính) | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo chạy 1/3 khung; video lên web 800 px, 10 FPS |
+| Camera | Cáp CSI 15 chân chuẩn | Camera Module 3 dùng bình thường (`picamera2` / `rpicam`) |
+| Cảnh báo tốc độ, camera phạt nguội, CSDL | Gần như không tốn CPU | Không khác Pi 5 – chạy được cả khi không có camera (`--source none`) |
 
 ---
 
@@ -73,9 +92,9 @@ GPS USB: chỉ cần cắm, đổi `gps.port` thành `/dev/ttyACM0` (hoặc `/de
    ```bash
    source .venv/bin/activate
    python tools/simulate_drive.py       # mô phỏng toàn bộ luồng cảnh báo, không cần phần cứng
-   python tools/gps_monitor.py          # đem ra ngoài trời, chờ "FIX"
+   python tools/gps_monitor.py          # đem ra ngoài trời, chờ "FIX"; cột Hz ≈ 5 là GPS đã cấu hình
    python tools/camera_test.py          # (nếu có camera) FPS + ảnh camera_test.jpg
-   pytest -q                            # 73 test
+   pytest -q                            # 80 test
    ```
 
 ---
@@ -236,10 +255,10 @@ adas-pi5/
 │   ├── signs_vi.yaml           ý nghĩa & câu đọc biển báo (QCVN 41:2019)
 │   ├── demo_route.json         tuyến demo (Q.1, TP.HCM – toạ độ gần đúng)
 │   └── demo_points.geojson     8 điểm cảnh báo mẫu dọc tuyến demo
-├── models/                     yolo26n_ncnn_model + yolo26n.pt + voices/ (kèm sẵn), signs_ncnn_model (tự train)
+├── models/                     yolo26n_ncnn_model (416, Pi 5) + yolo26n_320_ncnn_model (Pi 4) + yolo26n.pt + voices/ (kèm sẵn), signs_ncnn_model (tự train)
 ├── tools/                      simulate_drive, import_osm, points, make_demo_points, ui_preview, gps_monitor…
 ├── docs/THUYET_MINH.md         thuyết minh đồ án
-└── tests/                      pytest: test_core.py (v1) + test_road.py (cảnh báo giao thông)
+└── tests/                      pytest: test_core.py (v1) + test_road.py (cảnh báo giao thông) + test_gps.py
 ```
 
 Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tuyến demo, cổng 8001; `--no-camera` để xem chế độ chỉ GPS) rồi
@@ -255,7 +274,9 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 | Không báo điểm dù ở gần | Điểm có `heading` ngược chiều xe, hoặc lệch > 30° so với hướng đi; xe đứng yên thì hướng GPS chưa có |
 | `import_osm.py` báo 429/504 | Overpass công cộng đang bận – script tự thử lại; tỉnh lớn nên chia nhỏ bằng `--bbox` |
 | Log `picamera2: ...` rồi chuyển `rpicam` | Bình thường – camera vẫn chạy qua `rpicam-vid` |
-| GPS mãi "chưa fix" | Ra ngoài trời 1–3 phút; `python tools/gps_monitor.py --raw`; thử `--port /dev/serial0` |
+| `gps_monitor` báo "không thấy GPS" | Kiểm tra TX GPS → chân 10, RX → chân 8, GND chung; đã chạy `./install.sh --uart` và reboot chưa (**Pi 4 bắt buộc**, vì `/dev/ttyAMA0` mặc định là Bluetooth) |
+| GPS mãi "chưa fix" (Hz > 0) | Module đã gửi dữ liệu nhưng chưa bắt vệ tinh: ra ngoài trời 1–3 phút, anten không bị che; `python tools/gps_monitor.py --raw` |
+| Cột Hz chỉ ≈ 1 | Module không nhận lệnh cấu hình (không phải u-blox) – vẫn dùng được ở 1 Hz; hoặc tắt `gps.ublox.enabled` |
 | Không có tiếng | Chọn đầu ra âm thanh trên desktop; thử `player: [pw-play]`; cần `piper-tts >= 1.5` |
 | `Routes API lỗi 403` | Chưa bật Routes API / key giới hạn sai / chưa gắn Billing |
 

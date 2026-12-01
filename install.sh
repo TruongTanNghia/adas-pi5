@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Cài đặt Thiết bị cảnh báo giao thông (kiểu Vietmap) trên Raspberry Pi 5 (Raspberry Pi OS 64-bit Bookworm/Trixie)
+# Cài đặt Thiết bị cảnh báo giao thông (kiểu Vietmap) trên Raspberry Pi 5 / Pi 4 (Raspberry Pi OS 64-bit Bookworm/Trixie)
 #   chmod +x install.sh && ./install.sh            # cài cơ bản
-#   ./install.sh --uart                            # + bật UART cho module GPS nối GPIO14/15
+#   ./install.sh --uart                            # + bật UART cho module GPS nối chân 8 (TXD) / 10 (RXD)
 set -euo pipefail
 cd "$(dirname "$0")"
 GREEN='\033[1;32m'; YEL='\033[1;33m'; NC='\033[0m'
@@ -9,6 +9,8 @@ step() { echo -e "\n${GREEN}==> $*${NC}"; }
 warn() { echo -e "${YEL}[!] $*${NC}"; }
 
 [[ "$(uname -m)" == "aarch64" ]] || warn "Không phải ARM64 – script viết cho Raspberry Pi OS 64-bit."
+MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo "không rõ")
+echo "Máy: $MODEL"
 
 step "1/6 Gói hệ thống (camera, âm thanh, giọng đọc dự phòng)"
 sudo apt update
@@ -31,6 +33,9 @@ if [[ -f models/yolo26n_ncnn_model/model.ncnn.param ]]; then
 else
   python tools/export_models.py || warn "Xuất NCNN lỗi – chương trình sẽ dùng tạm yolo26n.pt (chậm hơn)."
 fi
+if [[ "$MODEL" != *"Raspberry Pi 5"* && ! -f models/yolo26n_320_ncnn_model/model.ncnn.param ]]; then
+  python tools/export_models.py --name yolo26n_320 --imgsz 320 || warn "Xuất model 320 cho Pi 4 lỗi."
+fi
 [[ -f models/signs_ncnn_model/model.ncnn.param ]] || warn "Chưa có model biển báo VN – xem training/README.md (tạm dùng biển STOP của COCO; cảnh báo tốc độ/camera vẫn chạy từ CSDL)."
 
 step "4/6 Giọng đọc tiếng Việt (Piper vi_VN-vais1000-medium – đã kèm sẵn trong repo)"
@@ -46,12 +51,23 @@ step "5/6 Quyền truy cập cổng GPS / camera"
 sudo usermod -aG dialout,video "$USER" || true
 
 if [[ "${1:-}" == "--uart" ]]; then
-  step "6/6 Bật UART0 (GPIO14 TXD / GPIO15 RXD) cho module GPS"
+  step "6/6 Bật UART chân 8 (GPIO14 TXD) / chân 10 (GPIO15 RXD) cho module GPS"
   CFG=/boot/firmware/config.txt
+  [[ -f "$CFG" ]] || CFG=/boot/config.txt               # Raspberry Pi OS cũ (Bullseye)
   sudo raspi-config nonint do_serial_cons 1 || true   # tắt console trên cổng serial
-  sudo raspi-config nonint do_serial_hw 0 || true     # bật phần cứng serial
-  grep -q "^dtparam=uart0=on" "$CFG" || echo "dtparam=uart0=on" | sudo tee -a "$CFG" >/dev/null
-  warn "Cần khởi động lại (sudo reboot). GPS sẽ ở /dev/ttyAMA0."
+  sudo raspi-config nonint do_serial_hw 0 || true     # bật phần cứng serial (enable_uart=1)
+  if [[ "$MODEL" == *"Raspberry Pi 5"* ]]; then
+    grep -q "^dtparam=uart0=on" "$CFG" || echo "dtparam=uart0=on" | sudo tee -a "$CFG" >/dev/null
+    warn "Cần khởi động lại (sudo reboot). GPS sẽ ở /dev/ttyAMA0."
+  else
+    # Pi 4/3: UART chuẩn (PL011, /dev/ttyAMA0) mặc định dành cho Bluetooth, chân 8/10 chỉ có mini-UART
+    # (tốc độ phụ thuộc xung GPU, dễ mất dữ liệu). Chuyển PL011 sang chân 8/10 và tắt Bluetooth onboard.
+    grep -q "^enable_uart=1" "$CFG" || echo "enable_uart=1" | sudo tee -a "$CFG" >/dev/null
+    grep -q "^dtoverlay=disable-bt" "$CFG" || echo "dtoverlay=disable-bt" | sudo tee -a "$CFG" >/dev/null
+    sudo systemctl disable hciuart 2>/dev/null || true
+    warn "Cần khởi động lại (sudo reboot). GPS sẽ ở /dev/serial0 (= /dev/ttyAMA0)."
+    warn "Bluetooth onboard đã tắt – dùng loa qua jack 3.5 mm, USB hoặc HDMI."
+  fi
 else
   step "6/6 Bỏ qua cấu hình UART (chạy lại với --uart nếu GPS nối chân GPIO)"
 fi

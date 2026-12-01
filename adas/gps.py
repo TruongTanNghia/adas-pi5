@@ -1,16 +1,109 @@
-"""GPS: đọc NMEA từ module UART/USB (NEO-6M, NEO-M8N...) hoặc mô phỏng chạy theo tuyến."""
+"""GPS: đọc NMEA từ module UART/USB (NEO-6M, NEO-M8N...) hoặc mô phỏng chạy theo tuyến.
+
+Module u-blox gửi vị trí LIÊN TỤC (mặc định 1 lần/giây = 1 Hz). Khi khởi động, chương trình:
+  1. tự dò cổng (port: auto) và tốc độ baud có câu NMEA hợp lệ – Pi 4 và Pi 5 đặt UART chân 8/10 ở
+     tên thiết bị khác nhau (Pi 4: /dev/serial0; /dev/ttyAMA0 của Pi 4 là Bluetooth);
+  2. (ublox.enabled) cấu hình module: chỉ giữ câu RMC + GGA, tần số 5 Hz, chế độ động học "ô tô",
+     đổi baud lên 38400 cho đủ băng thông; mất nguồn thì module về mặc định – mỗi lần chạy cấu hình lại.
+"""
 from __future__ import annotations
 
 import logging
 import math
+import os
 import random
+import struct
 import threading
 import time
-from dataclasses import asdict, dataclass
+from collections import deque
+from dataclasses import asdict, dataclass, replace
 
 from .geo import interpolate_along
 
 log = logging.getLogger(__name__)
+
+USB_PORTS = ["/dev/ttyACM0", "/dev/ttyUSB0", "/dev/ttyACM1", "/dev/ttyUSB1"]
+# UART chân 8 (TXD) / 10 (RXD): Pi 5 -> ttyAMA0 (dtparam=uart0=on); Pi 4/3 -> serial0
+UART_PORTS = {"pi5": ["/dev/ttyAMA0", "/dev/serial0"], "default": ["/dev/serial0", "/dev/ttyS0", "/dev/ttyAMA0"]}
+BAUDS = [9600, 38400, 115200]
+
+
+def nmea_checksum_ok(line: str) -> bool:
+    line = line.strip()
+    if not line.startswith("$") or "*" not in line:
+        return False
+    body, _, cs = line[1:].partition("*")
+    calc = 0
+    for ch in body:
+        calc ^= ord(ch)
+    try:
+        return calc == int(cs[:2], 16)
+    except ValueError:
+        return False
+
+
+def nmea_sentence(body: str) -> str:
+    cs = 0
+    for ch in body:
+        cs ^= ord(ch)
+    return f"${body}*{cs:02X}"
+
+
+def ubx_packet(cls: int, mid: int, payload: bytes) -> bytes:
+    """Gói nhị phân UBX của u-blox (checksum Fletcher-8)."""
+    body = bytes([cls, mid]) + struct.pack("<H", len(payload)) + payload
+    a = b = 0
+    for x in body:
+        a = (a + x) & 0xFF
+        b = (b + a) & 0xFF
+    return b"\xb5\x62" + body + bytes([a, b])
+
+
+def ublox_setup_commands(rate_hz: float = 5.0, automotive: bool = True) -> list[bytes]:
+    """Tắt câu không dùng (GSV/GSA/GLL/VTG), đặt tần số cập nhật, chế độ động học ô tô."""
+    cmds = [(nmea_sentence(f"PUBX,40,{m},0,0,0,0,0,0") + "\r\n").encode() for m in ("GSV", "GSA", "GLL", "VTG")]
+    meas_ms = int(round(1000.0 / max(0.5, min(10.0, float(rate_hz)))))
+    cmds.append(ubx_packet(0x06, 0x08, struct.pack("<HHH", meas_ms, 1, 1)))          # UBX-CFG-RATE
+    if automotive:                                                                       # UBX-CFG-NAV5 dynModel=4
+        cmds.append(ubx_packet(0x06, 0x24, struct.pack("<HBB", 0x0001, 4, 0) + bytes(32)))
+    return cmds
+
+
+def ublox_baud_command(baud: int) -> bytes:
+    """Đổi baud UART1 (vào: UBX+NMEA+RTCM, ra: UBX+NMEA)."""
+    return (nmea_sentence(f"PUBX,41,1,0007,0003,{int(baud)},0") + "\r\n").encode()
+
+
+def candidate_ports(port: str, board: str | None = None, exists=os.path.exists) -> list[str]:
+    if port and port != "auto":
+        return [port]
+    if board is None:
+        from .config import detect_board
+        board = detect_board()
+    seen, out = set(), []
+    for p in USB_PORTS + UART_PORTS.get(board, UART_PORTS["default"]):
+        real = os.path.realpath(p) if exists(p) else None
+        if real and real not in seen:          # serial0 có thể trỏ tới ttyAMA0 -> không thử 2 lần
+            seen.add(real)
+            out.append(p)
+    return out
+
+
+class RateMeter:
+    """Tần số cập nhật vị trí thực tế (Hz) từ thời điểm nhận các câu RMC."""
+
+    def __init__(self, n: int = 11):
+        self.ts: deque = deque(maxlen=n)
+
+    def tick(self, now: float) -> None:
+        self.ts.append(now)
+
+    def hz(self, now: float | None = None) -> float:
+        now = time.monotonic() if now is None else now
+        if len(self.ts) < 2 or now - self.ts[-1] > 3.0:
+            return 0.0
+        span = self.ts[-1] - self.ts[0]
+        return round((len(self.ts) - 1) / span, 1) if span > 0 else 0.0
 
 
 @dataclass
@@ -24,6 +117,8 @@ class GpsFix:
     valid: bool = False
     ts: float = 0.0
     source: str = "none"
+    rate_hz: float = 0.0          # tần số cập nhật vị trí đo được
+    port: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -65,15 +160,19 @@ class NullGps(BaseGps):
 
 
 class SerialGps(BaseGps):
-    """Đọc NMEA (RMC + GGA) qua pyserial. Tự kết nối lại khi rút cáp."""
+    """Đọc NMEA (RMC + GGA) qua pyserial: tự dò cổng/baud, cấu hình u-blox, tự kết nối lại khi rút cáp."""
     source = "serial"
 
-    def __init__(self, port: str, baud: int = 9600):
+    def __init__(self, port: str = "auto", baud: int = 9600, ublox: dict | None = None, board: str | None = None):
         super().__init__()
-        self.port, self.baud = port, baud
+        self.port_cfg, self.baud_cfg, self.board = port or "auto", int(baud), board
+        self.port, self.baud = (None if self.port_cfg == "auto" else self.port_cfg), int(baud)
+        self.ublox = {"enabled": False, "rate_hz": 5, "baud": 38400, "automotive": True, **(ublox or {})}
+        self.status = "đang tìm GPS"
         self._running = True
         self._thread = threading.Thread(target=self._loop, name="gps", daemon=True)
         self._speed_ema: float | None = None
+        self._rate = RateMeter()
 
     def start(self):
         self._thread.start()
@@ -82,20 +181,98 @@ class SerialGps(BaseGps):
     def stop(self):
         self._running = False
 
+    def latest(self) -> GpsFix:
+        return replace(super().latest(), rate_hz=self._rate.hz(), port=f"{self.port or '?'}@{self.baud}")
+
+    # ---------- dò cổng / baud ----------
+    probe_s = 2.2   # thời gian chờ câu NMEA khi dò mỗi cặp cổng/baud (module 1 Hz cần > 1 s)
+
+    def _probe(self, serial_mod, port: str, baud: int) -> bool:
+        """Có câu NMEA đúng checksum trong probe_s giây không."""
+        try:
+            with serial_mod.Serial(port, baud, timeout=0.4) as s:
+                end = time.monotonic() + self.probe_s
+                while time.monotonic() < end and self._running:
+                    line = s.readline().decode("ascii", errors="ignore")
+                    i = line.find("$")
+                    if i >= 0 and nmea_checksum_ok(line[i:]):
+                        return True
+        except Exception as e:
+            log.debug("GPS dò %s@%d: %s", port, baud, e)
+        return False
+
+    def _find(self, serial_mod):
+        bauds = list(dict.fromkeys([self.baud_cfg, int(self.ublox.get("baud") or 0) or self.baud_cfg] + BAUDS))
+        for port in candidate_ports(self.port_cfg, self.board):
+            usb = "ttyACM" in port            # GPS USB-CDC: baud không có ý nghĩa
+            for baud in (bauds[:1] if usb else bauds):
+                if self._probe(serial_mod, port, baud):
+                    return port, baud
+        return None
+
+    def _configure(self, serial_mod, port: str, baud: int) -> int:
+        """Gửi lệnh cấu hình u-blox; trả về baud dùng sau cấu hình."""
+        u = self.ublox
+        target = int(u.get("baud") or baud)
+        change = target != baud and "ttyACM" not in port
+        try:
+            with serial_mod.Serial(port, baud, timeout=0.5) as s:
+                for cmd in ublox_setup_commands(u.get("rate_hz", 5), u.get("automotive", True)):
+                    s.write(cmd)
+                    s.flush()
+                    time.sleep(0.05)
+                if change:
+                    s.write(ublox_baud_command(target))
+                    s.flush()
+                    time.sleep(0.3)
+        except Exception as e:
+            log.warning("GPS: không gửi được lệnh cấu hình (%s)", e)
+            return baud
+        if change:
+            if self._probe(serial_mod, port, target):
+                baud = target
+            else:
+                log.warning("GPS: module không nhận lệnh đổi baud – giữ %d", baud)
+        log.info("GPS u-blox: %s Hz, chỉ RMC+GGA%s, %s @%d", u.get("rate_hz"),
+                 ", chế độ ô tô" if u.get("automotive", True) else "", port, baud)
+        return baud
+
     def _loop(self):
         import pynmea2
         import serial
 
+        warned = False
         while self._running:
+            found = self._find(serial)
+            if not found:
+                self.status = "không thấy GPS"
+                if not warned:
+                    log.warning("GPS: chưa thấy dữ liệu NMEA ở %s – kiểm tra dây TX/RX, nguồn, cấu hình UART "
+                                "(Pi 4: GPS ở /dev/serial0). Tiếp tục dò…", self.port_cfg)
+                    warned = True
+                time.sleep(3.0)
+                continue
+            warned = False
+            port, baud = found
+            if self.ublox.get("enabled"):
+                baud = self._configure(serial, port, baud)
+            self.port, self.baud = port, baud
             try:
-                with serial.Serial(self.port, self.baud, timeout=1) as ser:
-                    log.info("GPS: mở %s @%d", self.port, self.baud)
+                with serial.Serial(port, baud, timeout=1) as ser:
+                    log.info("GPS: đọc %s @%d", port, baud)
+                    self.status = "đang đọc"
+                    last = time.monotonic()
                     while self._running:
-                        line = ser.readline().decode("ascii", errors="ignore").strip()
-                        if line.startswith("$"):
-                            self.feed(line, pynmea2)
+                        line = ser.readline().decode("ascii", errors="ignore")
+                        i = line.find("$")             # bỏ byte UBX (phản hồi lệnh cấu hình) dính đầu dòng
+                        if i >= 0:
+                            self.feed(line[i:].strip(), pynmea2)
+                            last = time.monotonic()
+                        elif time.monotonic() - last > 5.0:
+                            raise RuntimeError("5 giây không có dữ liệu")
             except Exception as e:
-                log.warning("GPS lỗi (%s) – thử lại sau 2s", e)
+                self.status = f"lỗi: {e}"
+                log.warning("GPS %s lỗi (%s) – dò lại sau 2s", port, e)
                 time.sleep(2.0)
 
     def feed(self, line: str, pynmea2=None) -> None:
@@ -110,6 +287,7 @@ class SerialGps(BaseGps):
         with self._lock:
             f = self._fix
             if st == "RMC":
+                self._rate.tick(time.monotonic())
                 valid = getattr(msg, "status", "V") == "A"
                 if valid and msg.latitude and msg.longitude:
                     spd = float(msg.spd_over_grnd or 0.0) * 1.852
@@ -183,7 +361,8 @@ class SimGps(BaseGps):
             self.pos = (lat, lon)
             with self._lock:
                 self._fix = GpsFix(lat=lat, lon=lon, speed_kmh=speed, heading=heading, sats=9, hdop=0.9,
-                                   valid=True, ts=time.monotonic(), source=self.source)
+                                   valid=True, ts=time.monotonic(), source=self.source, rate_hz=self.hz,
+                                   port="sim")
 
 
 def make_gps(gps_cfg: dict, override: str | None = None) -> BaseGps:
@@ -192,5 +371,5 @@ def make_gps(gps_cfg: dict, override: str | None = None) -> BaseGps:
         return SimGps(tuple(gps_cfg["sim_start"]), gps_cfg.get("sim_speed_kmh", 35.0),
                       gps_cfg.get("sim_noise_m", 0.0))
     if kind == "serial":
-        return SerialGps(gps_cfg["port"], int(gps_cfg["baud"]))
+        return SerialGps(gps_cfg.get("port", "auto"), int(gps_cfg.get("baud", 9600)), gps_cfg.get("ublox"))
     return NullGps()

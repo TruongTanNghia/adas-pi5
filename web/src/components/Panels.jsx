@@ -132,7 +132,10 @@ export function StatusBar({ state, connected }) {
       {s.camera_on !== false && <span>{v.fps ?? 0} FPS</span>}
       {v.infer_ms && Object.entries(v.infer_ms).map(([k, ms]) => <span key={k}>{k} {Math.round(ms)}ms</span>)}
       <span className={hot ? "bad" : ""}>CPU {s.cpu_temp ?? "–"}°C</span>
-      <span className={g.valid ? "ok" : "bad"}>GPS {g.source} {g.valid ? `${g.sats || 0} vệ tinh` : "chưa fix"}</span>
+      <span className={g.valid ? "ok" : "bad"}>
+        GPS {g.source} {g.valid ? `${g.sats || 0} vệ tinh` : "chưa fix"}
+        {g.rate_hz ? ` · ${g.rate_hz} Hz` : ""}
+      </span>
       <span>🎥 {s.camera}</span>
       <span>🔊 {s.voice}</span>
       <span>🗂 CSDL {r.db_total ?? 0} điểm</span>

@@ -1,6 +1,6 @@
 # THUYẾT MINH ĐỒ ÁN
 
-## Thiết bị cảnh báo giao thông kiểu Vietmap trên Raspberry Pi 5 – camera tự học bản đồ biển báo
+## Thiết bị cảnh báo giao thông kiểu Vietmap trên Raspberry Pi 5 / Pi 4 – camera tự học bản đồ biển báo
 
 > Mã nguồn: <https://github.com/TruongTanNghia/adas-pi5> · Hướng dẫn cài đặt và sử dụng: [README.md](../README.md)
 
@@ -17,7 +17,7 @@ phạt nguội** ngày càng dày. Tài xế thường không nắm được gi�
 - vị trí camera phạt nguội, trường học, điểm đen không được báo trước.
 
 Các thiết bị cảnh báo giao thông thương mại (tiêu biểu là Vietmap) giải quyết bằng **GPS + cơ sở dữ liệu điểm cảnh báo**
-do hãng xây dựng. Đồ án này hiện thực một thiết bị cùng chức năng trên Raspberry Pi 5 với mã nguồn mở, và bổ sung
+do hãng xây dựng. Đồ án này hiện thực một thiết bị cùng chức năng trên Raspberry Pi 5 (hoặc Pi 4) với mã nguồn mở, và bổ sung
 một điểm mới: **camera AI tự học bản đồ biển báo** – biển do camera nhận diện được lưu kèm vị trí và hướng đi, để những lần
 sau thiết bị báo trước khi camera nhìn thấy biển.
 
@@ -52,7 +52,7 @@ thương mại khác nhau và cần đối chiếu tài liệu của hãng.
 | Lọc theo hướng đi | Có | Có: hướng áp dụng của từng điểm + hành lang ±30° |
 | Độ phủ, độ chính xác dữ liệu | Thường cao, được hãng kiểm định | Phụ thuộc OSM (thưa ở VN) và quá trình tự học – **điểm yếu chính** |
 | Minh bạch, tuỳ biến | Mã nguồn và CSDL đóng | Mã nguồn mở, cấu hình YAML, CSDL SQLite mở, xuất được |
-| Phần cứng | Thiết bị chuyên dụng, hoàn thiện | Raspberry Pi 5 + GPS + camera (tuỳ chọn), tự lắp ráp |
+| Phần cứng | Thiết bị chuyên dụng, hoàn thiện | Raspberry Pi 5 / Pi 4 + GPS + camera (tuỳ chọn), tự lắp ráp |
 
 **Điểm mới của đồ án:** vòng lặp *nhận diện → định vị → gộp → báo trước*: dữ liệu biển báo được **sinh ra từ chính
 quá trình lái xe**, không phụ thuộc hoàn toàn vào nhà cung cấp dữ liệu, và độ tin cậy của mỗi điểm tăng dần theo số lần
@@ -64,7 +64,7 @@ camera xác nhận.
 
 ```mermaid
 flowchart LR
-  GPS["GPS NEO-M8N<br/>(UART / USB)"] --> PI["Raspberry Pi 5"]
+  GPS["GPS NEO-M8N<br/>(UART / USB)"] --> PI["Raspberry Pi 5 / Pi 4"]
   CAM["Camera Module 3<br/>(tuỳ chọn)"] --> PI
   PI --> SCR["Màn hình 7&quot;<br/>Chromium kiosk"]
   PI --> SPK["Loa USB / HDMI"]
@@ -100,6 +100,10 @@ flowchart TB
   roadT --> WEB["FastAPI /ws 5 Hz"] --> UI["Dashboard React"]
   UI -->|"+ Camera tại đây"| DB
 ```
+
+GPS u-blox gửi vị trí liên tục (mặc định 1 Hz); khi khởi động chương trình tự dò cổng/baud (Pi 4 và Pi 5 đặt UART chân 8/10
+ở tên thiết bị khác nhau) và cấu hình module lên **5 Hz**, chế độ động học ô tô – ở 60 km/h khoảng cách giữa hai vị trí
+giảm từ 16,7 m xuống 3,3 m. Trên Pi 4, chương trình tự áp cấu hình nhẹ hơn (model 320, biển báo 1/3 khung).
 
 Thiết kế then chốt: **RoadAlertEngine chạy theo GPS, độc lập với camera**. Camera hỏng hoặc không lắp, thiết bị vẫn
 hoạt động như một máy cảnh báo GPS thuần (`--source none`); camera chỉ bổ sung tầng ưu tiên cao nhất và nguồn dữ liệu
@@ -295,7 +299,7 @@ quá tốc độ; danh sách "phía trước" có thanh khoảng cách; điểm 
 
 ## 6. Kiểm thử và kết quả
 
-### 6.1 Unit test – 73 test (`pytest -q`), tất cả đạt
+### 6.1 Unit test – 80 test (`pytest -q`), tất cả đạt
 
 | Nhóm | Nội dung chính |
 | --- | --- |
@@ -305,6 +309,7 @@ quá tốc độ; danh sách "phía trước" có thanh khoảng cách; điểm 
 | Quá tốc độ (1) | 3 mức, giữ 1,5 s, trễ 1 km/h, cooldown, đổi giới hạn |
 | Engine (5) | mốc 500/200 m mỗi mốc một lần, gộp biển + camera, cập nhật giới hạn khi đi qua, bỏ mốc quá gần, **tự học lượt 1 → báo trước lượt 2**, R.421 trong CSDL, nút 1 chạm |
 | Hình học, câu đọc, OSM, nhập/xuất, API web, mô phỏng (8) | góc/vị trí tương đối; câu đọc và ánh xạ biển → loại điểm; ước lượng vị trí biển từ khung bao; phân tích maxspeed/direction/oneway; CSV & GeoJSON khứ hồi, lưu file + meta; các API `/api/points*`; chạy trọn kịch bản demo 2 lượt |
+| GPS (7) | gói lệnh u-blox (5 Hz, tắt câu thừa, đổi baud, chế độ ô tô) khớp chuỗi chuẩn; tự dò cổng/baud theo Pi 4 / Pi 5; đo tần số cập nhật; nhận loại Pi và áp cấu hình Pi 4 |
 | Phần v1 (40) | đọc số, polyline, dẫn đường, NMEA, biển báo, đèn, va chạm |
 
 ### 6.2 Mô phỏng toàn tuyến demo

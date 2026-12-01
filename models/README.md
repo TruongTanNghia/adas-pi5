@@ -3,6 +3,7 @@
 | Thư mục / file | Nội dung | Có sẵn trong repo? |
 | --- | --- | --- |
 | `yolo26n_ncnn_model/` | YOLO26n (COCO, NCNN, imgsz 416): người, xe, động vật, **đèn giao thông**, biển STOP | ✅ |
+| `yolo26n_320_ncnn_model/` | Cùng model, xuất ở imgsz 320 – nhanh hơn ~35%, tự dùng trên **Raspberry Pi 4** (`profiles.pi4`) | ✅ |
 | `yolo26n.pt` | Bản gốc PyTorch của YOLO26n – để xuất lại NCNN với imgsz khác mà không cần mạng: `python tools/export_models.py --imgsz 320` | ✅ |
 | `voices/vi_VN-vais1000-medium.onnx` (+ `.onnx.json`) | Giọng đọc tiếng Việt Piper (offline, cần `piper-tts >= 1.5`) | ✅ |
 | `signs_ncnn_model/` | **Model biển báo Việt Nam** – tự train theo [`training/README.md`](../training/README.md) (có notebook Colab) rồi chép vào đây | ❌ cần train |
