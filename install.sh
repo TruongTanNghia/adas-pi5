@@ -8,6 +8,13 @@ GREEN='\033[1;32m'; YEL='\033[1;33m'; NC='\033[0m'
 step() { echo -e "\n${GREEN}==> $*${NC}"; }
 warn() { echo -e "${YEL}[!] $*${NC}"; }
 
+# Pi 4 chạy Raspberry Pi OS 32-bit vẫn dùng kernel 64-bit (uname -m = aarch64) -> phải xem bitness của hệ điều hành
+if [[ "$(getconf LONG_BIT 2>/dev/null)" == "32" ]]; then
+  echo -e "\033[1;31m[X] Hệ điều hành đang là bản 32-bit ($(dpkg --print-architecture 2>/dev/null || uname -m)).${NC}"
+  echo "    PyTorch/Ultralytics không có bản 32-bit -> pip báo 'no matching distributions ... torch'."
+  echo "    Cần cài lại thẻ nhớ bằng Raspberry Pi Imager: Raspberry Pi OS (64-bit). Xem README mục Xử lý sự cố."
+  exit 1
+fi
 [[ "$(uname -m)" == "aarch64" ]] || warn "Không phải ARM64 – script viết cho Raspberry Pi OS 64-bit."
 MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo "không rõ")
 echo "Máy: $MODEL"
