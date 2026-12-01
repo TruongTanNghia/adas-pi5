@@ -9,13 +9,15 @@ step() { echo -e "\n${GREEN}==> $*${NC}"; }
 warn() { echo -e "${YEL}[!] $*${NC}"; }
 
 # Pi 4 chạy Raspberry Pi OS 32-bit vẫn dùng kernel 64-bit (uname -m = aarch64) -> phải xem bitness của hệ điều hành
+LITE=0
 if [[ "$(getconf LONG_BIT 2>/dev/null)" == "32" ]]; then
-  echo -e "\033[1;31m[X] Hệ điều hành đang là bản 32-bit ($(dpkg --print-architecture 2>/dev/null || uname -m)).${NC}"
-  echo "    PyTorch/Ultralytics không có bản 32-bit -> pip báo 'no matching distributions ... torch'."
-  echo "    Cần cài lại thẻ nhớ bằng Raspberry Pi Imager: Raspberry Pi OS (64-bit). Xem README mục Xử lý sự cố."
-  exit 1
+  LITE=1
+  warn "Hệ điều hành 32-bit ($(dpkg --print-architecture 2>/dev/null || uname -m)): PyTorch/Ultralytics không có bản 32-bit."
+  warn "-> Cài BẢN GỌN: GPS + giới hạn tốc độ + cảnh báo camera phạt nguội + giọng espeak + giao diện web."
+  warn "   Đọc biển báo bằng camera (AI) và giọng Piper cần Raspberry Pi OS 64-bit."
+elif [[ "$(uname -m)" != "aarch64" ]]; then
+  warn "Không phải ARM64 – script viết cho Raspberry Pi OS 64-bit."
 fi
-[[ "$(uname -m)" == "aarch64" ]] || warn "Không phải ARM64 – script viết cho Raspberry Pi OS 64-bit."
 MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo "không rõ")
 echo "Máy: $MODEL"
 
@@ -23,6 +25,7 @@ step "1/6 Gói hệ thống (camera, âm thanh, giọng đọc dự phòng)"
 sudo apt update
 sudo apt install -y python3-venv python3-pip python3-picamera2 python3-libcamera rpicam-apps \
     espeak-ng alsa-utils curl
+if [[ $LITE == 1 ]]; then sudo apt install -y python3-numpy python3-yaml; fi
 
 step "2/6 Môi trường Python (.venv, dùng chung picamera2 của hệ thống)"
 if [[ ! -d .venv ]]; then
@@ -31,6 +34,14 @@ fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
 python -m pip install --upgrade pip wheel
+if [[ $LITE == 1 ]]; then
+  pip install -r requirements-lite.txt
+  if ! python -c "import numpy, fastapi, uvicorn, websockets, serial, pynmea2, yaml"; then
+    warn "Cài gói Python chưa xong – xem lỗi pip ở trên rồi chạy lại ./install.sh"
+    exit 1
+  fi
+  echo "Python OK (bản gọn 32-bit)"
+else
 # PyTorch (ultralytics cần): bản trên PyPI kéo theo vài GB thư viện CUDA (nvidia-*) – vô dụng trên Pi, làm đầy
 # thẻ nhớ / cài hỏng giữa chừng (=> thiếu cả cv2, ultralytics). Luôn cài bản CPU từ kho của PyTorch.
 TORCH_CPU=https://download.pytorch.org/whl/cpu
@@ -52,22 +63,27 @@ if ! python -c "import cv2, numpy, torch, ultralytics, ncnn, fastapi, uvicorn, s
   exit 1
 fi
 python -c "import cv2, torch; print(f'Python OK: opencv {cv2.__version__}, torch {torch.__version__}')"
+fi
 python -c "import picamera2" 2>/dev/null && echo "picamera2 OK" || warn "venv không import được picamera2 – sẽ tự dùng rpicam-vid thay thế."
 
 step "3/6 Model nhận diện người/xe/động vật (YOLO26n – NCNN)"
-if [[ -f models/yolo26n_ncnn_model/model.ncnn.param ]]; then
+if [[ $LITE == 1 ]]; then
+  echo "Bỏ qua (bản gọn 32-bit không chạy AI camera)"
+elif [[ -f models/yolo26n_ncnn_model/model.ncnn.param ]]; then
   echo "Đã có models/yolo26n_ncnn_model"
 else
   python tools/export_models.py || warn "Xuất NCNN lỗi – chương trình sẽ dùng tạm yolo26n.pt (chậm hơn)."
 fi
-if [[ "$MODEL" != *"Raspberry Pi 5"* && ! -f models/yolo26n_320_ncnn_model/model.ncnn.param ]]; then
+if [[ $LITE == 0 && "$MODEL" != *"Raspberry Pi 5"* && ! -f models/yolo26n_320_ncnn_model/model.ncnn.param ]]; then
   python tools/export_models.py --name yolo26n_320 --imgsz 320 || warn "Xuất model 320 cho Pi 4 lỗi."
 fi
-[[ -f models/signs_ncnn_model/model.ncnn.param ]] || warn "Chưa có model biển báo VN – xem training/README.md (tạm dùng biển STOP của COCO; cảnh báo tốc độ/camera vẫn chạy từ CSDL)."
+[[ $LITE == 1 || -f models/signs_ncnn_model/model.ncnn.param ]] || warn "Chưa có model biển báo VN – xem training/README.md (tạm dùng biển STOP của COCO; cảnh báo tốc độ/camera vẫn chạy từ CSDL)."
 
 step "4/6 Giọng đọc tiếng Việt (Piper vi_VN-vais1000-medium – đã kèm sẵn trong repo)"
 mkdir -p models/voices
-if [[ -f models/voices/vi_VN-vais1000-medium.onnx ]]; then
+if [[ $LITE == 1 ]]; then
+  echo "Bản gọn 32-bit: dùng giọng espeak-ng (Piper cần onnxruntime 64-bit)"
+elif [[ -f models/voices/vi_VN-vais1000-medium.onnx ]]; then
   echo "Đã có models/voices/vi_VN-vais1000-medium.onnx"
 else
   python -m piper.download_voices vi_VN-vais1000-medium --download-dir models/voices \

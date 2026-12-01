@@ -1,0 +1,10 @@
+# Bản gọn cho Raspberry Pi OS 32-bit (PyTorch / onnxruntime không có bản 32-bit):
+# GPS + CSDL điểm cảnh báo + giới hạn tốc độ + giọng espeak-ng + giao diện web. Không có AI đọc biển từ camera.
+# numpy, pyyaml lấy từ apt (python3-numpy, python3-yaml) qua venv --system-site-packages – install.sh tự cài.
+fastapi>=0.110
+uvicorn>=0.29
+websockets
+requests
+pyserial
+pynmea2
+pyyaml
