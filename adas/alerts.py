@@ -1,7 +1,10 @@
-"""Gom mọi sự kiện (va chạm, biển báo, đèn đỏ, quá tốc độ, dẫn đường) -> giọng nói + nhật ký UI.
+"""Gom mọi sự kiện (quá tốc độ, điểm cảnh báo phía trước, biển báo, đèn đỏ, va chạm, dẫn đường)
+-> giọng nói + nhật ký UI.
 
 Mỗi loại cảnh báo có thời gian chờ (cooldown) riêng để không nói liên tục.
-Ưu tiên: 0 nguy hiểm | 1 cảnh báo va chạm | 2 đèn đỏ/quá tốc độ/sắp rẽ | 3 chỉ đường | 4 biển báo
+Ưu tiên (số nhỏ đọc trước, mức 0 cắt ngang câu đang đọc):
+  0 va chạm nguy hiểm | 1 quá tốc độ >10 km/h, cảnh báo va chạm | 2 quá tốc độ >5 km/h, điểm cảnh báo 200 m,
+  đèn đỏ, sắp rẽ | 3 điểm cảnh báo 500 m, chỉ đường | 4 biển báo camera thấy | 5 thông tin
 """
 from __future__ import annotations
 
@@ -19,10 +22,28 @@ WARN_TEXT = {
     "animal": "Chú ý, có động vật trên đường",
 }
 
-PREWARM = list(WARN_TEXT.values()) + [
-    "Nguy hiểm! Phanh ngay!", "Đèn đỏ phía trước", "Đèn xanh, có thể đi",
-    "Bạn đã đến nơi.", "Bạn đã đi lệch lộ trình. Đang tính lại đường.", "Hệ thống hỗ trợ lái xe đã sẵn sàng",
-]
+OVERSPEED_DEFAULTS = {
+    "show_kmh": 1.0,          # vượt 1–5 km/h: chỉ hiện chữ
+    "voice_kmh": 5.0,         # vượt > 5 km/h: đọc cảnh báo
+    "beep_kmh": 10.0,         # vượt > 10 km/h: beep + đọc
+    "hysteresis_kmh": 1.0,    # hạ mức chỉ khi đã giảm thêm 1 km/h (tránh nhấp nháy quanh ngưỡng)
+    "hold_s": 1.5,            # phải vượt liên tục bấy lâu mới đọc (lọc nhiễu tốc độ GPS)
+    "voice_cooldown_s": 20.0, # nhắc lại mức "đọc" sau 20 s nếu vẫn quá tốc độ
+    "beep_cooldown_s": 8.0,   # nhắc lại mức "beep" sau 8 s
+}
+
+
+def overspeed_text(level: int, limit: int) -> str:
+    if level >= 3:
+        return f"Quá tốc độ! Giảm tốc độ ngay. Tốc độ tối đa {number_to_words(limit)}"
+    return f"Bạn đã chạy quá tốc độ. Tốc độ tối đa {number_to_words(limit)}"
+
+
+PREWARM = [
+    "Hệ thống cảnh báo giao thông đã sẵn sàng", "Đèn đỏ phía trước", "Đèn xanh, có thể đi",
+    "Bạn đã đến nơi.", "Bạn đã đi lệch lộ trình. Đang tính lại đường.",
+] + [overspeed_text(lv, v) for v in (40, 50, 60, 80) for lv in (2, 3)]
+PREWARM_COLLISION = list(WARN_TEXT.values()) + ["Nguy hiểm! Phanh ngay!"]
 
 
 class AlertManager:
@@ -33,7 +54,13 @@ class AlertManager:
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
         self.log: deque = deque(maxlen=20)
-        self._over_since: float | None = None
+        self.os_cfg = {**OVERSPEED_DEFAULTS, **(cfg.get("overspeed") or {})}
+        self.overspeed = {"level": 0, "over_kmh": 0.0, "limit": None}
+        self._os_level = 0
+        self._os_since: float | None = None
+        self._os_spoken_level = 0
+        self._os_spoken_at = -1e9
+        self._os_limit: int | None = None
 
     def notify(self, key: str, text: str, level: str = "info", priority: int = 5,
                cooldown_s: float = 5.0, ttl_s: float = 4.0, speak: bool = True, beep: bool = False,
@@ -69,9 +96,10 @@ class AlertManager:
                         cooldown_s=self.cfg["warn_cooldown_s"], ttl_s=2.5, now=now)
 
     # -------- biển báo --------
-    def on_sign(self, info, speak_unknown=False, now=None):
+    def on_sign(self, info, speak_unknown=False, speak=True, now=None):
+        """speak=False: biển đã được báo trước từ CSDL -> chỉ ghi nhật ký, không đọc lại."""
         text = info.speech()
-        if not text and not speak_unknown:
+        if not speak or (not text and not speak_unknown):
             self.notify(f"sign:{info.key}", f"Biển: {info.name}", level="sign", speak=False,
                         cooldown_s=10, now=now)
             return
@@ -88,20 +116,49 @@ class AlertManager:
             self.notify("light:green", "Đèn xanh, có thể đi", level="info", priority=3,
                         cooldown_s=8, ttl_s=3.0, now=now)
 
-    # -------- quá tốc độ --------
-    def check_overspeed(self, speed_kmh: float | None, limit: int | None, now=None) -> bool:
+    # -------- quá tốc độ: 3 mức --------
+    def _raw_level(self, over: float) -> int:
+        c = self.os_cfg
+        if over > c["beep_kmh"]:
+            return 3
+        if over > c["voice_kmh"]:
+            return 2
+        if over >= c["show_kmh"]:
+            return 1
+        return 0
+
+    def check_overspeed(self, speed_kmh: float | None, limit: int | None, now=None) -> int:
+        """Trả về mức quá tốc độ: 0 không | 1 hiện chữ | 2 đọc cảnh báo | 3 beep + đọc.
+
+        Chống lặp: chỉ đọc khi lên mức cao hơn mức đã đọc, hoặc hết cooldown của mức hiện tại;
+        giới hạn tốc độ đổi -> được đọc lại ngay; về dưới giới hạn -> đặt lại.
+        """
         now = time.monotonic() if now is None else now
+        c = self.os_cfg
         if speed_kmh is None or not limit:
-            self._over_since = None
-            return False
-        over = speed_kmh > limit + self.cfg["overspeed_tolerance_kmh"]
-        if not over:
-            self._over_since = None
-            return False
-        if self._over_since is None:
-            self._over_since = now
-        if now - self._over_since >= 2.0:
-            self.notify("overspeed",
-                        f"Bạn đang chạy quá tốc độ. Tốc độ tối đa {number_to_words(limit)} ki lô mét trên giờ",
-                        level="warn", priority=2, cooldown_s=self.cfg["overspeed_cooldown_s"], ttl_s=4.0, now=now)
-        return True
+            self._os_level, self._os_since, self._os_spoken_level = 0, None, 0
+            self.overspeed = {"level": 0, "over_kmh": 0.0, "limit": limit}
+            return 0
+        if limit != self._os_limit:
+            self._os_limit, self._os_spoken_level = limit, 0
+        over = speed_kmh - limit
+        lvl = self._raw_level(over)
+        if lvl < self._os_level:      # trễ khi hạ mức
+            lvl = min(self._os_level, self._raw_level(over + c["hysteresis_kmh"]))
+        self._os_level = lvl
+        self.overspeed = {"level": lvl, "over_kmh": round(max(0.0, over), 1), "limit": limit}
+        if lvl < 2:
+            self._os_since = None
+            if lvl == 0:
+                self._os_spoken_level = 0
+            return lvl
+        if self._os_since is None:
+            self._os_since = now
+        if now - self._os_since < c["hold_s"]:
+            return lvl
+        cooldown = c["beep_cooldown_s"] if lvl >= 3 else c["voice_cooldown_s"]
+        if lvl > self._os_spoken_level or now - self._os_spoken_at >= cooldown:
+            self._os_spoken_level, self._os_spoken_at = lvl, now
+            self.notify("overspeed", overspeed_text(lvl, limit), level="danger" if lvl >= 3 else "warn",
+                        priority=1 if lvl >= 3 else 2, cooldown_s=0, ttl_s=4.0, beep=lvl >= 3, now=now)
+        return lvl

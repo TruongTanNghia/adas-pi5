@@ -1,4 +1,5 @@
-"""Máy chủ web (FastAPI): video MJPEG, trạng thái realtime qua WebSocket, API dẫn đường.
+"""Máy chủ web (FastAPI): video MJPEG, trạng thái realtime qua WebSocket, API dẫn đường
+và API điểm cảnh báo (bản đồ, thêm camera 1 chạm, nhập/xuất).
 
 Giao diện React đã build sẵn nằm ở adas/static (mã nguồn ở web/).
 Mở trên màn hình xe: http://localhost:8000 – hoặc từ điện thoại cùng Wi-Fi: http://<ip-pi>:8000
@@ -11,29 +12,36 @@ import time
 from pathlib import Path
 
 from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+
+from .pointdb import POINT_TYPES, PointDB
+from .speed_limit import ROAD_LABEL, VEHICLE_LABEL
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "static"
 
 
 class AppContext:
-    def __init__(self, cfg, state, gps, navigator, alerts, speaker=None):
+    def __init__(self, cfg, state, gps, navigator, alerts, speaker=None, road=None):
         self.cfg, self.state, self.gps, self.nav, self.alerts, self.speaker = cfg, state, gps, navigator, alerts, speaker
+        self.road = road
 
     def snapshot(self) -> dict:
-        vision, limit = self.state.get_vision()
+        vision, cam_limit = self.state.get_vision()
         fix = self.gps.latest()
-        speed = fix.speed_kmh if fix.valid else None
         sys = self.state.system_stats()
         if self.speaker is not None:
             sys["voice"] = self.speaker.engine_name
+        road = self.road.snapshot() if self.road is not None else {}
+        limit = (road.get("limit") or {}).get("value", cam_limit)
+        over = road.get("overspeed") or self.alerts.overspeed
         return {
             "ts": time.time(),
             "vision": vision,
+            "road": road,
             "speed_limit": limit,
-            "overspeed": bool(limit and speed is not None and speed > limit + self.cfg["alerts"]["overspeed_tolerance_kmh"]),
+            "overspeed": over.get("level", 0),
             "gps": fix.to_dict(),
             "nav": self.nav.snapshot(),
             "alerts": self.alerts.recent(6),
@@ -69,7 +77,6 @@ def create_app(ctx: AppContext) -> FastAPI:
         _, jpg = ctx.state.get_jpeg()
         if jpg is None:
             return JSONResponse({"error": "chưa có khung hình"}, status_code=503)
-        from fastapi.responses import Response
         return Response(jpg, media_type="image/jpeg")
 
     @app.websocket("/ws")
@@ -100,7 +107,84 @@ def create_app(ctx: AppContext) -> FastAPI:
             "gps_source": ctx.gps.source,
             "has_routes_key": bool(nav.get("routes_api_key")),
             "ego_zone": ctx.cfg["risk"]["ego_zone"],
+            "collision": bool(ctx.cfg["risk"].get("enabled")),
+            "point_types": POINT_TYPES,
+            "vehicles": VEHICLE_LABEL,
+            "road_types": ROAD_LABEL,
+            "announce_m": ctx.cfg["road_alerts"]["announce_m"],
         }
+
+    # ---------------- điểm cảnh báo ----------------
+    def _db() -> PointDB:
+        if ctx.road is None:
+            raise RuntimeError("Chưa bật CSDL điểm cảnh báo")
+        return ctx.road.db
+
+    @app.get("/api/points")
+    def api_points(bbox: str | None = None, lat: float | None = None, lon: float | None = None,
+                   radius: float = 3000.0, limit: int = 2000):
+        """bbox=nam,tây,bắc,đông hoặc lat/lon/radius (mét)."""
+        db = _db()
+        if bbox:
+            try:
+                s, w, n, e = (float(x) for x in bbox.split(","))
+            except ValueError:
+                return JSONResponse({"error": "bbox = nam,tây,bắc,đông"}, status_code=400)
+            pts = db.in_bbox(s, w, n, e, min(limit, 5000))
+        elif lat is not None and lon is not None:
+            pts = db.near(lat, lon, min(radius, 20000.0))[:limit]
+        else:
+            return JSONResponse({"error": "Cần bbox hoặc lat/lon"}, status_code=400)
+        return {"points": [p.to_dict() for p in pts]}
+
+    @app.post("/api/points/here")
+    def api_point_here(payload: dict = Body(default={})):
+        """Nút 1 chạm: lưu điểm (mặc định camera phạt nguội) tại vị trí + hướng hiện tại."""
+        try:
+            value = payload.get("value")
+            p = ctx.road.add_here(payload.get("type") or "speed_camera", int(value) if value else None,
+                                  payload.get("name"))
+        except (RuntimeError, ValueError, AttributeError) as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=422)
+        return {"ok": True, "point": p.to_dict()}
+
+    @app.delete("/api/points/{pid}")
+    def api_point_delete(pid: int):
+        ok = ctx.road.delete_point(pid) if ctx.road else False
+        return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+
+    @app.get("/api/points/stats")
+    def api_point_stats():
+        return _db().stats()
+
+    @app.get("/api/points/export.geojson")
+    def api_export_geojson():
+        return JSONResponse(PointDB.to_geojson(_db().all()),
+                            headers={"Content-Disposition": 'attachment; filename="diem_canh_bao.geojson"'})
+
+    @app.get("/api/points/export.csv")
+    def api_export_csv():
+        return Response(("﻿" + PointDB.to_csv(_db().all())).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="diem_canh_bao.csv"'})
+
+    @app.post("/api/points/import")
+    def api_import(payload: dict = Body(...)):
+        """Nhận GeoJSON FeatureCollection (JSON). File CSV: dùng tools/points.py import."""
+        if payload.get("type") != "FeatureCollection":
+            return JSONResponse({"ok": False, "error": "Cần GeoJSON FeatureCollection"}, status_code=400)
+        return {"ok": True, **_db().import_geojson(payload)}
+
+    @app.post("/api/road/options")
+    def api_road_options(payload: dict = Body(default={})):
+        """Đổi nhanh loại xe / loại đường / khu đông dân cư khi đang chạy."""
+        if ctx.road is None:
+            return JSONResponse({"ok": False, "error": "Chưa bật cảnh báo giao thông"}, status_code=400)
+        v, rt = payload.get("vehicle"), payload.get("road_type")
+        if v is not None and v not in VEHICLE_LABEL or rt is not None and rt not in ROAD_LABEL:
+            return JSONResponse({"ok": False, "error": "Giá trị không hợp lệ"}, status_code=400)
+        res = payload.get("residential")
+        ctx.road.resolver.set_options(v, rt, None if res is None else bool(res))
+        return {"ok": True, "options": ctx.road.resolver.options(), "limit": ctx.road.resolver.current().to_dict()}
 
     @app.get("/api/route")
     def api_route():

@@ -1,4 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AddCameraButton, PointIcon } from "./Road.jsx";
+
+// biểu tượng điểm cảnh báo trên Google Maps (HTML thuần cho AdvancedMarkerElement)
+const MARK = {
+  speed_camera: ["📷", "#e11d48"], traffic_camera: ["🎥", "#2563eb"], school: ["🏫", "#f59e0b"],
+  black_spot: ["⚠", "#111"], residential_start: ["🏘", "#1565c0"], residential_end: ["🏘", "#475569"],
+  railway: ["🚆", "#b91c1c"], toll: ["₫", "#15803d"], prohibitory: ["⛔", "#fff"], warning: ["⚠", "#fbc02d"],
+  mandatory: ["➜", "#1565c0"], speed_end: ["⊘", "#fff"],
+};
+function markerEl(p) {
+  const el = document.createElement("div");
+  if (p.type === "speed_limit") {
+    el.className = "pm limit";
+    el.textContent = p.value ?? "";
+  } else {
+    const [ic, bg] = MARK[p.type] || ["?", "#334155"];
+    el.className = "pm";
+    el.style.background = bg;
+    el.textContent = ic;
+  }
+  if (p.source === "camera") el.classList.add("learned");
+  return el;
+}
 
 let gmapsPromise = null;
 /** Nạp Maps JavaScript API một lần (loading=async + importLibrary). */
@@ -24,7 +47,7 @@ function arrowEl() {
   return el;
 }
 
-function GoogleMap({ apiKey, mapId, route, gps, nav, follow }) {
+function GoogleMap({ apiKey, mapId, route, gps, nav, follow, points }) {
   const box = useRef(null);
   const g = useRef({});
   const [err, setErr] = useState(null);
@@ -76,6 +99,29 @@ function GoogleMap({ apiKey, mapId, route, gps, nav, follow }) {
     }
   }, [ready, route]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // điểm cảnh báo: chỉ thêm/bớt marker thay đổi
+  useEffect(() => {
+    const { map, AdvancedMarkerElement } = g.current;
+    if (!ready || !map) return;
+    const markers = g.current.markers || (g.current.markers = new Map());
+    const seen = new Set();
+    for (const p of points || []) {
+      const key = `${p.id}:${p.value}:${p.type}`;
+      seen.add(key);
+      if (!markers.has(key)) {
+        markers.set(key, new AdvancedMarkerElement({
+          map, position: { lat: p.lat, lng: p.lon }, content: markerEl(p), title: `${p.label} (#${p.id})`, zIndex: 5,
+        }));
+      }
+    }
+    for (const [key, m] of markers) {
+      if (!seen.has(key)) {
+        m.map = null;
+        markers.delete(key);
+      }
+    }
+  }, [ready, points]);
+
   // vị trí xe + bám theo
   useEffect(() => {
     const { map, car } = g.current;
@@ -105,7 +151,7 @@ function GoogleMap({ apiKey, mapId, route, gps, nav, follow }) {
 }
 
 /** Bản đồ đơn giản (SVG) khi chưa có Google Maps key – vẫn thấy tuyến & vị trí xe. */
-function FallbackMap({ route, gps, nav }) {
+function FallbackMap({ route, gps, nav, points }) {
   const view = useMemo(() => {
     const pts = route?.path || [];
     const all = [...pts];
@@ -142,6 +188,16 @@ function FallbackMap({ route, gps, nav }) {
           const [x, y] = xy(s.end);
           return <circle key={s.i} cx={x} cy={y} r={sw * 1.4} fill="#0b0f14" stroke="#22d3ee" strokeWidth={sw * 0.6} />;
         })}
+        {(points || []).map((pt) => {
+          const [x, y] = xy([pt.lat, pt.lon]);
+          const r = sw * 3.2;
+          return (
+            <g key={pt.id} transform={`translate(${x - r} ${y - r})`} opacity={pt.source === "camera" && pt.confirmations < 2 ? 0.7 : 1}>
+              <title>{`${pt.label} (#${pt.id})`}</title>
+              <PointIcon p={pt} size={2 * r} />
+            </g>
+          );
+        })}
         {p && (
           <g transform={`translate(${p[0]} ${p[1]}) rotate(${gps?.heading || 0}) scale(${sw / 2.6})`}>
             <circle r="16" fill="rgba(34,211,238,.25)" />
@@ -154,21 +210,22 @@ function FallbackMap({ route, gps, nav }) {
   );
 }
 
-export default function MapView({ config, route, gps, nav }) {
+export default function MapView({ config, route, gps, nav, points, onPointsChanged }) {
   const [follow, setFollow] = useState(true);
   const key = config?.maps_js_key;
   return (
     <div className="map-panel">
       {key ? (
-        <GoogleMap apiKey={key} mapId={config.map_id} route={route} gps={gps} nav={nav} follow={follow} />
+        <GoogleMap apiKey={key} mapId={config.map_id} route={route} gps={gps} nav={nav} follow={follow} points={points} />
       ) : (
-        <FallbackMap route={route} gps={gps} nav={nav} />
+        <FallbackMap route={route} gps={gps} nav={nav} points={points} />
       )}
       {key && (
         <button className={`chip follow ${follow ? "on" : ""}`} onClick={() => setFollow(!follow)}>
           {follow ? "🧭 Bám xe" : "🗺️ Toàn tuyến"}
         </button>
       )}
+      <AddCameraButton onAdded={onPointsChanged} />
     </div>
   );
 }

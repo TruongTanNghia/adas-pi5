@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { fmtDist, fmtEta, postJSON } from "../api.js";
 import { ManeuverIcon, SignIcon } from "./Icons.jsx";
+import { RoadSettings } from "./Road.jsx";
 
 const LEVEL_CLASS = ["", "caution", "warn", "danger"];
 
-/** Video MJPEG + băng cảnh báo phủ lên trên. */
-export function VideoPanel({ vision, connected }) {
+/** Video MJPEG + băng cảnh báo phủ lên trên (va chạm > quá tốc độ > camera/điểm đen trong 200 m). */
+export function VideoPanel({ vision, connected, roadBanner }) {
   const [key, setKey] = useState(0);
   useEffect(() => {
     if (connected) setKey((k) => k + 1); // kết nối lại sau khi server khởi động lại
@@ -25,6 +26,16 @@ export function VideoPanel({ vision, connected }) {
             {top.label_vi} {dist}
             {ttc}
           </small>
+        </span>
+      </div>
+    );
+  } else if (roadBanner) {
+    banner = (
+      <div className={`banner ${roadBanner.cls}`}>
+        <span className="banner-icon">{roadBanner.icon}</span>
+        <span>
+          {roadBanner.title}
+          <small>{roadBanner.sub}</small>
         </span>
       </div>
     );
@@ -63,21 +74,6 @@ export function NavCard({ nav, onOpenSearch }) {
           {nav.status === "rerouting" ? "Đang tính lại đường…" : `Còn ${fmtDist(nav.remaining_m)} · ${fmtEta(nav.eta_s)}`}
           {nav.is_demo && <span className="tag">DEMO</span>}
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function SpeedCluster({ gps, limit, overspeed }) {
-  const v = gps?.valid ? Math.round(gps.speed_kmh) : null;
-  return (
-    <div className={`speed-cluster ${overspeed ? "over" : ""}`}>
-      <div className="speed">
-        <span className="speed-num">{v ?? "–"}</span>
-        <span className="speed-unit">km/h</span>
-      </div>
-      <div className={`limit ${limit ? "" : "none"}`} title="Tốc độ tối đa">
-        {limit ?? "–"}
       </div>
     </div>
   );
@@ -128,26 +124,33 @@ export function StatusBar({ state, connected }) {
   const v = state?.vision || {};
   const s = state?.system || {};
   const g = state?.gps || {};
+  const r = state?.road || {};
   const hot = s.cpu_temp && s.cpu_temp >= 75;
   return (
     <div className="status-bar">
       <span className={connected ? "ok" : "bad"}>● {connected ? "Online" : "Offline"}</span>
-      <span>{v.fps ?? 0} FPS</span>
+      {s.camera_on !== false && <span>{v.fps ?? 0} FPS</span>}
       {v.infer_ms && Object.entries(v.infer_ms).map(([k, ms]) => <span key={k}>{k} {Math.round(ms)}ms</span>)}
       <span className={hot ? "bad" : ""}>CPU {s.cpu_temp ?? "–"}°C</span>
       <span className={g.valid ? "ok" : "bad"}>GPS {g.source} {g.valid ? `${g.sats || 0} vệ tinh` : "chưa fix"}</span>
       <span>🎥 {s.camera}</span>
       <span>🔊 {s.voice}</span>
+      <span>🗂 CSDL {r.db_total ?? 0} điểm</span>
+      {r.odo_m != null && <span>🛣 {fmtDist(r.odo_m)}</span>}
+      {v.collision && <span>🚗 va chạm: bật</span>}
     </div>
   );
 }
 
 /** Ngăn kéo tìm đường: nhập địa chỉ, điểm yêu thích, tuyến demo, giả lập tốc độ. */
-export function SearchDrawer({ open, onClose, config, nav, gps }) {
+export function SearchDrawer({ open, onClose, config, nav, gps, road }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [simSpeed, setSimSpeed] = useState(35);
+  useEffect(() => {
+    if (open && gps?.valid) setSimSpeed(Math.round(gps.speed_kmh));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = async (destination, label) => {
     if (!destination) return;
@@ -196,9 +199,11 @@ export function SearchDrawer({ open, onClose, config, nav, gps }) {
         {config?.gps_source === "sim" && (
           <div className="sim">
             <label>GPS giả lập – tốc độ: <b>{simSpeed} km/h</b></label>
-            <input type="range" min="0" max="100" step="5" value={simSpeed} onChange={(e) => setSim(Number(e.target.value))} />
+            <input type="range" min="0" max="100" step="1" value={simSpeed} onChange={(e) => setSim(Number(e.target.value))} />
           </div>
         )}
+        <div className="drawer-head"><b>Cảnh báo tốc độ</b></div>
+        <RoadSettings road={road} config={config} />
         <div className="drawer-foot">
           <button className="chip" onClick={() => postJSON("/api/voice/test", {})}>🔊 Thử loa</button>
           <span className="muted">{gps?.valid ? `Vị trí: ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` : "Chưa có vị trí GPS"}</span>

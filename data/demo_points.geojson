@@ -1,0 +1,205 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.7004954,
+     10.7783925
+    ]
+   },
+   "properties": {
+    "type": "speed_limit",
+    "heading": 133.0,
+    "value": 40,
+    "code": "P.127",
+    "name": null,
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:1",
+    "id": null,
+    "label": "Biển giới hạn tốc độ"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.7019736,
+     10.7770486
+    ]
+   },
+   "properties": {
+    "type": "speed_camera",
+    "heading": 133.0,
+    "value": null,
+    "code": null,
+    "name": "Camera phạt nguội Đồng Khởi",
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:2",
+    "id": null,
+    "label": "Camera phạt nguội Đồng Khởi"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.7020189,
+     10.7772284
+    ]
+   },
+   "properties": {
+    "type": "speed_camera",
+    "heading": 313.0,
+    "value": null,
+    "code": null,
+    "name": "Camera chiều ngược lại (không được báo)",
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:3",
+    "id": null,
+    "label": "Camera chiều ngược lại (không được báo)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.7019004,
+     10.7757045
+    ]
+   },
+   "properties": {
+    "type": "school",
+    "heading": 227.9,
+    "value": null,
+    "code": null,
+    "name": null,
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:4",
+    "id": null,
+    "label": "Trường học"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.7018107,
+     10.7756008
+    ]
+   },
+   "properties": {
+    "type": "speed_limit",
+    "heading": 227.9,
+    "value": 30,
+    "code": "P.127",
+    "name": null,
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:5",
+    "id": null,
+    "label": "Biển giới hạn tốc độ"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.700497,
+     10.7744114
+    ]
+   },
+   "properties": {
+    "type": "speed_end",
+    "heading": 226.8,
+    "value": null,
+    "code": "DP.127",
+    "name": null,
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:6",
+    "id": null,
+    "label": "Hết hạn chế tốc độ"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.6988098,
+     10.7728924
+    ]
+   },
+   "properties": {
+    "type": "traffic_camera",
+    "heading": 226.8,
+    "value": null,
+    "code": null,
+    "name": "Camera giám sát nút giao",
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:7",
+    "id": null,
+    "label": "Camera giám sát nút giao"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     106.6990335,
+     10.7721194
+    ]
+   },
+   "properties": {
+    "type": "prohibitory",
+    "heading": 132.4,
+    "value": null,
+    "code": "P.131a",
+    "name": "Cấm đỗ xe",
+    "source": "demo",
+    "confirmations": 1,
+    "confidence": null,
+    "created_at": "2026-12-01T00:00:00",
+    "updated_at": "2026-12-01T00:00:00",
+    "ext_id": "demo:8",
+    "id": null,
+    "label": "Cấm đỗ xe"
+   }
+  }
+ ]
+}

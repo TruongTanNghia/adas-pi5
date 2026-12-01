@@ -23,9 +23,10 @@ def _label(img, text, x, y, color, scale=0.5):
 def draw_hud(img: np.ndarray, *, zone_px, tracks, sign_boxes, sign_roi_px, lights, top_level: int,
              fps: float, infer_ms: dict, blink: bool) -> np.ndarray:
     H, W = img.shape[:2]
-    # vùng làn phía trước
-    pts = np.array(zone_px, dtype=np.int32)
-    cv2.polylines(img, [pts], True, LEVEL_COLORS.get(max(top_level, 0), (200, 200, 200)), 2, cv2.LINE_AA)
+    # vùng làn phía trước (chỉ khi bật cảnh báo va chạm)
+    if zone_px is not None:
+        pts = np.array(zone_px, dtype=np.int32)
+        cv2.polylines(img, [pts], True, LEVEL_COLORS.get(max(top_level, 0), (200, 200, 200)), 2, cv2.LINE_AA)
     if sign_roi_px:
         x1, y1, x2, y2 = map(int, sign_roi_px)
         cv2.rectangle(img, (x1, y1), (x2, y2), (160, 160, 160), 1)

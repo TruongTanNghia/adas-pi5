@@ -1,4 +1,7 @@
-"""Luồng thị giác máy tính: phát hiện -> bám -> đánh giá nguy cơ -> biển báo/đèn -> vẽ HUD."""
+"""Luồng thị giác máy tính: biển báo (chính) -> đèn tín hiệu -> va chạm (phụ, bật/tắt) -> vẽ HUD.
+
+Biển vừa xác nhận được chuyển cho RoadAlertEngine: cập nhật giới hạn tốc độ + tự học vào CSDL.
+"""
 from __future__ import annotations
 
 import logging
@@ -22,16 +25,19 @@ log = logging.getLogger(__name__)
 
 class VisionPipeline(threading.Thread):
     def __init__(self, cfg: dict, camera, gps, alerts: AlertManager, state: SharedState,
-                 show_window: bool = False, record_path: str | None = None, max_frames: int | None = None):
+                 show_window: bool = False, record_path: str | None = None, max_frames: int | None = None,
+                 road=None):
         super().__init__(name="vision", daemon=True)
         self.cfg, self.camera, self.gps, self.alerts, self.state = cfg, camera, gps, alerts, state
+        self.road = road
         self.show_window, self.record_path, self.max_frames = show_window, record_path, max_frames
         self._writer = None
         self._running = True
         self.frames_done = 0
 
         rcfg = cfg["risk"]
-        self.groups: dict[str, str] = dict(rcfg["groups"])
+        self.collision = bool(rcfg.get("enabled", False))
+        self.groups: dict[str, str] = dict(rcfg["groups"]) if self.collision else {}
         self.risk = RiskAssessor(rcfg, cfg["camera"])
         self.tracker = IouTracker()
 
@@ -45,9 +51,18 @@ class VisionPipeline(threading.Thread):
             log.warning("Chưa có model biển báo (%s) – tạm dùng lớp 'stop sign' của COCO. "
                         "Xem training/README.md để train model biển báo Việt Nam.", scfg["path"])
 
-        self.obj_det = YoloDetector(ocfg["path"], ocfg["imgsz"], ocfg["conf"], ocfg.get("iou", 0.5))
-        wanted = set(self.groups) | {"traffic light"} | ({"stop sign"} if self.sign_det is None else set())
-        self.obj_det.classes = self.obj_det.class_ids(wanted) or None
+        # model COCO chỉ cần cho va chạm / đèn tín hiệu / biển STOP (khi chưa có model biển báo)
+        wanted = set(self.groups)
+        if cfg["traffic_light"].get("enabled", True):
+            wanted.add("traffic light")
+        if self.sign_det is None:
+            wanted.add("stop sign")
+        self.obj_det = None
+        if wanted:
+            self.obj_det = YoloDetector(ocfg["path"], ocfg["imgsz"], ocfg["conf"], ocfg.get("iou", 0.5))
+            self.obj_det.classes = self.obj_det.class_ids(wanted) or None
+        log.info("Thị giác: biển báo=%s, đèn=%s, va chạm=%s", "model VN" if self.sign_det else "STOP (COCO)",
+                 "bật" if "traffic light" in wanted else "tắt", "bật" if self.collision else "tắt")
 
         self.catalog = SignCatalog(resolve_path(scfg["catalog"]))
         self.signs = SignTracker(self.catalog, scfg["confirm_hits"], scfg["confirm_window"],
@@ -98,12 +113,12 @@ class VisionPipeline(threading.Thread):
         t_prev = time.perf_counter()
         roi_px = None
         try:
-            self.obj_det.warmup()
+            if self.obj_det:
+                self.obj_det.warmup()
             if self.sign_det:
                 self.sign_det.warmup()
         except Exception as e:
             log.warning("Warmup lỗi: %s", e)
-        self.alerts.notify("ready", "Hệ thống hỗ trợ lái xe đã sẵn sàng", priority=5, cooldown_s=0, ttl_s=10)
 
         while self._running:
             seq, frame, ts = self.camera.read(seq, timeout=1.0)
@@ -113,11 +128,13 @@ class VisionPipeline(threading.Thread):
             H, W = frame.shape[:2]
             speed = self.gps.speed_kmh()
 
-            dets = self.obj_det(frame)
-            hazard_dets = [d for d in dets if d.label in self.groups]
-            tracks = self.tracker.update(hazard_dets, ts, self.groups, frame.shape)
-            hazards, top = self.risk.assess(tracks, frame.shape, speed)
-            self.alerts.on_hazards(hazards, top, speed)
+            dets = self.obj_det(frame) if self.obj_det else []
+            tracks, hazards, top = [], [], 0
+            if self.collision:
+                hazard_dets = [d for d in dets if d.label in self.groups]
+                tracks = self.tracker.update(hazard_dets, ts, self.groups, frame.shape)
+                hazards, top = self.risk.assess(tracks, frame.shape, speed)
+                self.alerts.on_hazards(hazards, top, speed)
 
             light_boxes, light = self._traffic_light(frame, dets)
             state, prev = self.light_tracker.update(light)
@@ -127,14 +144,21 @@ class VisionPipeline(threading.Thread):
             newly, roi, ran = self._detect_signs(frame, frame_i, ts, dets)
             roi_px = roi or roi_px
             for info in newly:
-                self.alerts.on_sign(info, self.sign_cfg.get("speak_unknown", False))
-            self.alerts.check_overspeed(speed, self.signs.speed_limit)
+                if self.road is not None:
+                    tr = self.signs.tracks.get(info.key)
+                    self.road.on_camera_sign(info, tr.box if tr else None, (W, H))
+                else:
+                    self.alerts.on_sign(info, self.sign_cfg.get("speak_unknown", False))
+            if self.road is None:      # chạy riêng luồng thị giác (không có CSDL): giới hạn theo biển camera
+                self.alerts.check_overspeed(speed, self.signs.speed_limit)
 
             # ---- vẽ & xuất ----
-            infer = {"obj": self.obj_det.last_ms}
+            infer = {}
+            if self.obj_det:
+                infer["obj"] = self.obj_det.last_ms
             if self.sign_det:
                 infer["sign"] = self.sign_det.last_ms
-            draw_hud(frame, zone_px=self.risk.zone_px(W, H), tracks=[t for t in tracks],
+            draw_hud(frame, zone_px=self.risk.zone_px(W, H) if self.collision else None, tracks=tracks,
                      sign_boxes=self.signs.boxes(ts), sign_roi_px=roi_px, lights=light_boxes,
                      top_level=top, fps=fps, infer_ms=infer, blink=(frame_i // 3) % 2 == 0)
             self._publish(frame, hazards, top, light or state, fps, infer)
@@ -178,6 +202,7 @@ class VisionPipeline(threading.Thread):
             "signs": self.signs.active(),
             "light": light,
             "sign_model": bool(self.sign_det),
+            "collision": self.collision,
         }, self.signs.speed_limit)
 
     def _close(self):

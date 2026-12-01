@@ -8,4 +8,4 @@ pyyaml
 requests
 pyserial
 pynmea2
-piper-tts>=1.3          # giọng đọc tiếng Việt offline
+piper-tts>=1.5          # giọng đọc tiếng Việt offline (giọng vi_VN-vais1000 cần >= 1.5)

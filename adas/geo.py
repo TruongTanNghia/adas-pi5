@@ -25,6 +25,41 @@ def bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return (math.degrees(math.atan2(x, y)) + 360.0) % 360.0
 
 
+def angle_diff(a: float, b: float) -> float:
+    """Hiệu hai góc (độ) chuẩn hoá về (-180, 180]: a - b."""
+    d = (a - b + 180.0) % 360.0 - 180.0
+    return 180.0 if d == -180.0 else d
+
+
+def destination_point(lat: float, lon: float, brg_deg: float, dist_m: float) -> LatLon:
+    """Điểm cách (lat, lon) một đoạn dist_m theo hướng brg_deg (công thức cầu)."""
+    d = dist_m / EARTH_R
+    t = math.radians(brg_deg)
+    p1, l1 = math.radians(lat), math.radians(lon)
+    p2 = math.asin(math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(t))
+    l2 = l1 + math.atan2(math.sin(t) * math.sin(d) * math.cos(p1), math.cos(d) - math.sin(p1) * math.sin(p2))
+    return math.degrees(p2), (math.degrees(l2) + 540.0) % 360.0 - 180.0
+
+
+def relative_position(lat: float, lon: float, heading: float, plat: float, plon: float):
+    """Vị trí điểm P so với xe đang ở (lat, lon) theo hướng heading.
+
+    Trả về (khoảng cách, góc lệch so với hướng đi [-180, 180], dọc tuyến, ngang tuyến).
+    dọc > 0: P ở phía trước; ngang > 0: P ở bên phải.
+    """
+    d = haversine_m(lat, lon, plat, plon)
+    rel = angle_diff(bearing_deg(lat, lon, plat, plon), heading) if d > 0.01 else 0.0
+    r = math.radians(rel)
+    return d, rel, d * math.cos(r), d * math.sin(r)
+
+
+def circular_mean_deg(values: Sequence[float], weights: Sequence[float] | None = None) -> float:
+    weights = weights or [1.0] * len(values)
+    s = sum(w * math.sin(math.radians(v)) for v, w in zip(values, weights))
+    c = sum(w * math.cos(math.radians(v)) for v, w in zip(values, weights))
+    return (math.degrees(math.atan2(s, c)) + 360.0) % 360.0
+
+
 def decode_polyline(encoded: str, precision: int = 5) -> list[LatLon]:
     """Giải mã 'Encoded Polyline Algorithm Format' của Google."""
     coords: list[LatLon] = []

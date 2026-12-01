@@ -316,8 +316,8 @@ def test_alert_cooldown_and_overspeed():
     assert am.notify("k", "A", cooldown_s=5, now=0)
     assert not am.notify("k", "A", cooldown_s=5, now=3)
     assert am.notify("k", "A", cooldown_s=5, now=6)
-    assert not am.check_overspeed(52, 50, now=10)    # trong dung sai 3 km/h
+    assert am.check_overspeed(52, 50, now=10) == 1      # vượt 1–5 km/h: chỉ hiện chữ
     am.check_overspeed(60, 50, now=11)
-    assert not any("quá tốc độ" in s for s in sp.said)  # chưa đủ 2 giây
+    assert not any("quá tốc độ" in s for s in sp.said)  # chưa đủ 1,5 giây
     am.check_overspeed(60, 50, now=13.5)
     assert any("quá tốc độ" in s for s in sp.said)

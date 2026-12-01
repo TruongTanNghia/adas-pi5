@@ -45,7 +45,7 @@ class SharedState:
     def system_stats(self) -> dict:
         try:
             load = os.getloadavg()[0]
-        except OSError:
+        except (OSError, AttributeError):    # Windows không có getloadavg
             load = None
         return {**self.system, "cpu_temp": cpu_temp_c(), "load": load,
                 "uptime_s": round(time.time() - self.started)}

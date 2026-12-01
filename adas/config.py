@@ -51,7 +51,50 @@ DEFAULTS: dict[str, Any] = {
             "catalog": "data/signs_vi.yaml",
         },
     },
+    "speed_limit": {
+        "vehicle": "car",               # car | motorbike | heavy | trailer | moped (xem data/speed_rules_vn.yaml)
+        "road_type": "undivided",       # undivided = đường hai chiều | divided = đường đôi / 1 chiều >= 2 làn
+        "start_in_residential": True,   # trạng thái ban đầu khi chưa gặp R.420/R.421
+        "rules": "data/speed_rules_vn.yaml",
+        "camera_fresh_m": 150.0,        # biển camera thắng điểm CSDL trong phạm vi này
+        "max_hold_m": 3000.0,           # giữ giới hạn biển tối đa bấy nhiêu mét
+        "turn_reset_deg": 60.0,         # rẽ >= 60° trong 50 m -> coi là sang đường khác, bỏ giới hạn biển
+        "turn_window_m": 50.0,
+    },
+    "road_alerts": {
+        "db": "data/points.db",
+        "demo_db": "cache/demo_points.db",
+        "demo_points": "data/demo_points.geojson",
+        "hz": 5,
+        "radius_m": 500.0,              # truy vấn điểm phía trước trong bán kính
+        "half_angle_deg": 30.0,         # hành lang ±30° quanh hướng đi
+        "heading_tol_deg": 45.0,        # hướng áp dụng của điểm lệch hướng xe tối đa
+        "announce_m": [500, 200],       # mốc đọc cảnh báo
+        "min_gap_m": 120.0,             # lần đầu thấy đã gần mốc kế tiếp -> bỏ mốc đó
+        "cluster_m": 60.0,              # các điểm cách nhau < 60 m đọc chung một câu
+        "pass_radius_m": 15.0,          # coi là đã đi qua điểm khi gần hơn
+        "pass_along_m": 3.0,            # ...hoặc điểm đã ở ngang/sau xe
+        "pass_cross_m": 30.0,           #    và lệch ngang không quá
+        "lost_s": 3.0,
+        "min_confidence": 0.0,
+        "min_heading_speed_kmh": 4.0,   # dưới tốc độ này hướng GPS không tin cậy
+        "remember_zone": True,
+        "announce_types": ["speed_limit", "speed_end", "speed_camera", "traffic_camera", "prohibitory",
+                           "mandatory", "warning", "school", "black_spot", "residential_start",
+                           "residential_end", "railway", "toll"],
+        "learn": {
+            "enabled": True,
+            "merge_radius_m": 30.0,     # gộp các lần thấy cùng biển trong bán kính 30 m
+            "heading_tol_deg": 45.0,
+            "min_speed_kmh": 5.0,       # cần đang chạy để có hướng đi
+            "max_hdop": 5.0,
+            "sign_size_m": 0.7,         # đường kính biển tròn (QCVN: 70 cm) – để ước lượng khoảng cách
+            "same_pass_m": 150.0,       # trong cùng một lần đi qua chỉ tính một lần thấy
+            "min_confirmations_to_warn": 1,
+        },
+    },
     "risk": {
+        "enabled": False,               # cảnh báo va chạm – tính năng phụ, bật khi cần
         "ego_zone": [[0.15, 1.0], [0.44, 0.55], [0.56, 0.55], [0.85, 1.0]],
         "in_path_overlap": 0.3,
         "ttc_warn_s": 3.0,
@@ -127,10 +170,17 @@ DEFAULTS: dict[str, Any] = {
     "alerts": {
         "danger_cooldown_s": 3.0,
         "warn_cooldown_s": 7.0,
-        "overspeed_tolerance_kmh": 3.0,
-        "overspeed_cooldown_s": 15.0,
         "red_light_cooldown_s": 12.0,
         "red_light_min_speed_kmh": 10.0,
+        "overspeed": {
+            "show_kmh": 1.0,            # vượt 1–5 km/h: chỉ hiện chữ
+            "voice_kmh": 5.0,           # vượt > 5 km/h: đọc cảnh báo
+            "beep_kmh": 10.0,           # vượt > 10 km/h: beep + đọc
+            "hysteresis_kmh": 1.0,
+            "hold_s": 1.5,
+            "voice_cooldown_s": 20.0,
+            "beep_cooldown_s": 8.0,
+        },
     },
     "web": {
         "enabled": True,

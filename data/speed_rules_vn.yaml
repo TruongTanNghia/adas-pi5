@@ -1,0 +1,35 @@
+# Tốc độ tối đa mặc định khi KHÔNG có biển báo – Thông tư 38/2024/TT-BGTVT (hiệu lực 01/01/2025)
+# ------------------------------------------------------------------------------------------
+# Dùng khi camera chưa thấy biển P.127 và CSDL không có điểm biển tốc độ.
+# Loại đường (chọn trong config.yaml -> speed_limit.road_type):
+#   divided   = đường đôi; đường một chiều có từ hai làn xe cơ giới trở lên
+#   undivided = đường hai chiều; đường một chiều có một làn xe cơ giới
+# Khu đông dân cư: bắt đầu ở biển R.420, kết thúc ở biển R.421 (camera hoặc CSDL).
+# Không áp dụng cho đường cao tốc (tốc độ trên cao tốc lấy theo biển / CSDL).
+# Kiểm tra lại văn bản gốc trước khi dùng cho mục đích chính thức.
+
+source: "Thông tư 38/2024/TT-BGTVT"
+source_short: "TT 38/2024"
+
+vehicles:
+  car:       "Ô tô chở người đến 28 chỗ (trừ xe buýt), ô tô tải đến 3,5 tấn"
+  heavy:     "Ô tô chở người trên 28 chỗ (trừ xe buýt), ô tô tải trên 3,5 tấn (trừ xi téc)"
+  motorbike: "Xe mô tô (xe máy từ 50 cm³), xe buýt, ô tô đầu kéo sơ mi rơ moóc, ô tô chuyên dùng"
+  trailer:   "Ô tô kéo rơ moóc, ô tô kéo xe khác, ô tô trộn vữa/bê tông, ô tô xi téc"
+  moped:     "Xe gắn máy (dưới 50 cm³), xe máy chuyên dùng"
+
+# Điều 6 – trong khu vực đông dân cư (mọi xe cơ giới, trừ xe gắn máy và xe máy chuyên dùng)
+residential:
+  divided: 60
+  undivided: 50
+
+# Điều 7 – ngoài khu vực đông dân cư
+outside:
+  car:       {divided: 90, undivided: 80}
+  heavy:     {divided: 80, undivided: 70}
+  motorbike: {divided: 70, undivided: 60}
+  trailer:   {divided: 60, undivided: 50}
+
+# Điều 8 – xe gắn máy, xe máy chuyên dùng: tối đa 40 km/h ở mọi nơi (trừ cao tốc – không được đi)
+fixed:
+  moped: 40

@@ -1,46 +1,53 @@
-# 🚗 Thiết bị hỗ trợ tài xế (ADAS) trên Raspberry Pi 5
+# 🚦 Thiết bị cảnh báo giao thông kiểu Vietmap trên Raspberry Pi 5
 
-Thiết bị gắn trên xe dùng **thị giác máy tính** và **GPS** để:
+Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh báo + camera AI** để:
 
 | Chức năng | Cách làm |
-|---|---|
-| **Phát hiện người, xe, động vật phía trước** + cảnh báo va chạm | YOLO26n (NCNN) → bám đối tượng (IoU tracker) → ước lượng **khoảng cách** (mô hình camera lỗ kim) và **thời gian va chạm TTC** (tốc độ phình của khung bao) → chỉ cảnh báo vật nằm **trong làn xe phía trước** |
-| **Nhận diện biển báo** Việt Nam (QCVN 41:2019) | Model YOLO riêng chạy trên vùng nửa phải/phía trên khung hình, xác nhận qua nhiều khung → đọc tên biển, **nhớ tốc độ tối đa** và **cảnh báo quá tốc độ** theo GPS |
-| **Đèn giao thông** | Phát hiện bằng COCO + phân loại màu HSV → "Đèn đỏ phía trước", "Đèn xanh, có thể đi" |
-| **Chỉ đường Google Maps** | Google **Routes API** (hướng dẫn tiếng Việt, hỗ trợ ô tô / xe máy) + **Maps JavaScript API** hiển thị bản đồ; đọc "Sau 300 mét, rẽ phải vào Lê Lợi", tự tính lại khi đi lệch |
-| **Giọng nói tiếng Việt offline** | Piper TTS (giọng `vi_VN-vais1000-medium`), dự phòng espeak-ng; cảnh báo nguy hiểm được ưu tiên cắt ngang |
-| **Màn hình** | Dashboard React chạy toàn màn hình (Chromium kiosk) – xem được cả trên điện thoại cùng Wi-Fi |
+| --- | --- |
+| **Cảnh báo tốc độ** – luôn biết giới hạn hiện hành và **nguồn** của nó | `SpeedLimitResolver`: biển **P.127 camera vừa xác nhận** > **điểm biển trong CSDL** (đúng vị trí + hướng đi) > **tốc độ mặc định theo Thông tư 38/2024/TT-BGTVT** (trong/ngoài khu đông dân cư theo biển R.420/R.421, loại xe, loại đường) |
+| **Camera phạt nguội, biển cấm, trường học, điểm đen…** | CSDL SQLite; mỗi chu kỳ lấy các điểm **phía trước** trong hành lang **±30°**, bán kính **500 m**, đúng chiều áp dụng → đọc ở mốc **500 / 200 m**: *"Phía trước ba trăm mét có camera phạt nguội, tốc độ tối đa sáu mươi"* |
+| **Tự học bản đồ biển báo** (điểm mới) | Camera xác nhận biển → lưu kèm **vị trí ước lượng + hướng đi**, gộp các lần thấy trong **30 m**, độ tin cậy tăng theo số lần thấy → **lần sau đi qua, báo trước khi camera nhìn thấy biển** |
+| **Quá tốc độ 3 mức** | vượt 1–5 km/h: hiện chữ · > 5 km/h: đọc cảnh báo · > 10 km/h: **beep** + đọc; có trễ (hysteresis) và chống lặp |
+| **Nạp dữ liệu** | Script **OpenStreetMap** (Overpass: `maxspeed`, `highway=speed_camera`) cho một tỉnh/thành · nhập/xuất **CSV / GeoJSON** · nút **"+ Camera tại đây"** 1 chạm trên dashboard |
+| **Chỉ đường Google Maps** | Routes API (tiếng Việt, ô tô / xe máy) + Maps JavaScript API; tự tính lại khi đi lệch |
+| **Giọng nói tiếng Việt offline** | Piper TTS `vi_VN-vais1000-medium` (**kèm sẵn**), dự phòng espeak-ng |
+| **Màn hình** | Dashboard React: vòng giới hạn tốc độ lớn + nguồn dữ liệu, danh sách cảnh báo phía trước kèm khoảng cách, điểm cảnh báo trên bản đồ. Chạy được **không cần camera** |
+| Phụ: đèn giao thông, **cảnh báo va chạm** | Va chạm là tính năng phụ, **tắt mặc định** (`risk.enabled: true` để bật) |
 
+```text
+                  ┌──────────── RoadAlertEngine (5 Hz, theo GPS) ────────────┐
+ GPS (NMEA) ─────►│ odometer · hướng đi                                      │
+                  │ PointDB.corridor(±30°, 500 m, đúng chiều) ──► mốc 500/200 m ├──► AlertManager ──► Piper TTS → loa
+ CSDL SQLite ◄───►│ phát hiện ĐI QUA điểm ──► SpeedLimitResolver              │     (ưu tiên, chống lặp,
+ (OSM, nhập tay,  │ tốc độ GPS vs giới hạn ──► quá tốc độ 3 mức                │      quá tốc độ 3 mức)
+  camera tự học)  └───────────────▲──────────────────────────────────────────┘
+                                  │ biển vừa xác nhận (P.127, DP.127, R.420/421, biển cấm…)
+ Camera ──► YOLO biển báo (ROI) ──► SignTracker ──┘  + TỰ HỌC: PointDB.learn(vị trí, hướng)
+        └─► YOLO26n COCO: đèn giao thông (+ va chạm nếu bật)
+ Navigator (Google Routes API) ─────────────────────────────────────────────────────► AlertManager
+ FastAPI: /ws (trạng thái 5 Hz) · /api/points · /api/points/here · /stream.mjpg ──► Dashboard React
 ```
- Camera ──► LatestFrameCamera ──► YOLO26n (người/xe/động vật/đèn) ──► Tracker ──► Risk (khoảng cách, TTC, làn)
-   │                         └──► YOLO biển báo (ROI)  ──► SignTracker (xác nhận, tốc độ tối đa)
-   │                                                                         │
- GPS (NMEA) ──► Navigator (Routes API, bám tuyến, đọc chỉ dẫn) ──────────────┤
-                                                                             ▼
-                                   AlertManager (ưu tiên + chống lặp) ──► Speaker (Piper TTS → loa)
-                                                                             │
-                   FastAPI: /stream.mjpg (video HUD) · /ws (trạng thái 5 Hz) · /api/route ──► Dashboard React
-```
+
+📘 Thuyết minh đồ án (kiến trúc, thuật toán, so sánh với Vietmap, kết quả kiểm thử): **[docs/THUYET_MINH.md](docs/THUYET_MINH.md)**
 
 ---
 
 ## 1. Phần cứng
 
 | Linh kiện | Gợi ý | Ghi chú |
-|---|---|---|
-| Raspberry Pi 5 | 8 GB (4 GB vẫn chạy) | **Bắt buộc có Active Cooler** – chạy AI liên tục rất nóng |
-| Camera | Camera Module 3 (66°) hoặc Wide (102°) | Cáp CSI 22-pin của Pi 5. Webcam USB cũng được |
-| GPS | u-blox NEO-M8N / NEO-6M (UART) hoặc GPS USB (VK-162) | Anten đặt gần kính, nhìn được trời |
-| Màn hình | 7" HDMI 1024×600 / Touch Display 2 | Giao diện tự co giãn 800×480 → 1920×1080 |
+| --- | --- | --- |
+| Raspberry Pi 5 | 4–8 GB | **Bắt buộc có Active Cooler** khi chạy AI liên tục |
+| GPS | u-blox NEO-M8N / NEO-6M (UART) hoặc GPS USB (VK-162) | **Bắt buộc** – mọi cảnh báo tốc độ/camera dựa trên GPS. Anten đặt gần kính |
+| Camera | Camera Module 3 (66°) hoặc Wide (102°) | **Tuỳ chọn** – để đọc biển thật và tự học. Webcam USB cũng được |
+| Màn hình | 7" HDMI 1024×600 / Touch Display 2 | Giao diện tự co giãn 800×480 → 1920×1080, xem được trên điện thoại |
 | Loa | Loa USB, loa màn hình HDMI hoặc Bluetooth | **Pi 5 không có jack 3.5 mm** |
-| Nguồn | DC-DC 12V → 5.1V **5A** cổng USB-C | Nguồn yếu → Pi giảm xung, giật hình |
-| Mạng | Phát Wi-Fi từ điện thoại / USB 4G | Cần cho Google Maps. Cảnh báo va chạm & biển báo chạy offline |
-| Tuỳ chọn | Raspberry Pi AI HAT+ (Hailo) | Tăng lên 30+ FPS (cần thêm backend Hailo) |
+| Nguồn | DC-DC 12V → 5.1V **5A** cổng USB-C | Nguồn yếu → Pi giảm xung |
+| Mạng | Wi-Fi điện thoại / USB 4G | Chỉ cần cho Google Maps. **Cảnh báo tốc độ, camera, biển báo chạy offline** |
 
 ### Đấu GPS UART (NEO-6M / NEO-M8N)
 
 | Module GPS | Raspberry Pi 5 (chân header) |
-|---|---|
+| --- | --- |
 | VCC | Pin 1 (3.3 V) – hoặc Pin 2 (5 V) nếu module có ổn áp |
 | GND | Pin 6 |
 | TX  | **Pin 10 – GPIO15 (RXD)** |
@@ -52,161 +59,215 @@ GPS USB: chỉ cần cắm, đổi `gps.port` thành `/dev/ttyACM0` (hoặc `/de
 
 ## 2. Cài đặt
 
-1. Ghi **Raspberry Pi OS (64-bit) bản Desktop** bằng Raspberry Pi Imager (Bookworm hoặc Trixie đều được), bật SSH + Wi-Fi.
-2. Chép thư mục dự án vào **`~/adas-pi5`** rồi:
+1. Ghi **Raspberry Pi OS (64-bit) bản Desktop** (Bookworm hoặc Trixie), bật SSH + Wi-Fi.
+2. Tải dự án về **`~/adas-pi5`** rồi:
    ```bash
+   git clone https://github.com/TruongTanNghia/adas-pi5.git ~/adas-pi5
    cd ~/adas-pi5
    chmod +x install.sh && ./install.sh --uart     # bỏ --uart nếu dùng GPS USB
    sudo reboot
    ```
-   Script sẽ: cài picamera2/rpicam/espeak-ng → tạo `.venv` (dùng chung picamera2 hệ thống) → cài Ultralytics, NCNN,
-   FastAPI, Piper → tải giọng đọc tiếng Việt → cấp quyền cổng serial → bật UART0.
-3. Kiểm tra từng phần:
+   Repo **đã kèm sẵn** model YOLO26n (NCNN + `.pt` gốc) và giọng Piper tiếng Việt – không cần tải thêm.
+   Chỉ **model biển báo Việt Nam** phải tự train (mục 8).
+3. Kiểm tra:
    ```bash
    source .venv/bin/activate
-   python tools/camera_test.py          # FPS camera + ảnh camera_test.jpg (có vẽ vùng làn & vùng biển báo)
+   python tools/simulate_drive.py       # mô phỏng toàn bộ luồng cảnh báo, không cần phần cứng
    python tools/gps_monitor.py          # đem ra ngoài trời, chờ "FIX"
-   python tools/benchmark.py            # tốc độ model trên Pi
-   aplay /usr/share/sounds/alsa/Front_Center.wav   # thử loa
+   python tools/camera_test.py          # (nếu có camera) FPS + ảnh camera_test.jpg
+   pytest -q                            # 73 test
    ```
 
 ---
 
-## 3. Google Maps API key
-
-1. Vào **console.cloud.google.com** → tạo Project → gắn **Billing** (bắt buộc kể cả dùng miễn phí).
-2. *APIs & Services → Library* → bật **Routes API** và **Maps JavaScript API**.
-3. Tạo **2 key** (an toàn hơn dùng chung):
-   - **Key máy chủ** – *API restrictions*: chỉ *Routes API*.
-   - **Key trình duyệt** – *API restrictions*: chỉ *Maps JavaScript API*; *Application restrictions → Websites*:
-     `http://localhost:8000/*`, `http://<ip-pi>:8000/*`.
-4. Tạo file `~/adas-pi5/.env` (không chia sẻ file này):
-   ```bash
-   GOOGLE_ROUTES_API_KEY=AIza...máy-chủ
-   GOOGLE_MAPS_JS_KEY=AIza...trình-duyệt
-   ```
-5. Chi phí: mỗi SKU nhóm *Essentials* có hạn mức miễn phí hằng tháng (Pro thấp hơn). `routing_preference: TRAFFIC_AWARE`
-   và `travel_mode: TWO_WHEELER` có thể bị tính giá cao hơn – muốn tiết kiệm đặt `TRAFFIC_UNAWARE`.
-   **Đặt Budget alert** trong Billing để không bị bất ngờ.
-
-Không có key? Vẫn chạy được: bản đồ đơn giản (SVG) + **tuyến demo** để thử toàn bộ luồng dẫn đường.
-
----
-
-## 4. Chạy
+## 3. Chạy
 
 ```bash
-./run.sh                                         # chạy thật: camera + GPS theo config.yaml
-./run.sh --source dashcam.mp4 --gps sim --demo-route   # thử trên bàn: video có sẵn + GPS giả lập chạy theo tuyến demo
-./run.sh --source usb                            # webcam USB
-./run.sh --no-web --window                       # chỉ cửa sổ OpenCV
-./run.sh --source video.mp4 --offline --record out.mp4 --no-web   # xử lý video, xuất video có chú thích
+./run.sh                                             # chạy thật: GPS + camera (nếu có) theo config.yaml
+./run.sh --source none                               # KHÔNG camera: chỉ GPS + CSDL điểm cảnh báo (giống Vietmap)
+./run.sh --source none --gps sim --demo-route        # thử trên bàn: GPS giả lập chạy tuyến demo + 8 điểm mẫu
+./run.sh --source dashcam.mp4 --gps sim --demo-route # + video có sẵn để thử nhận diện biển / tự học
+./run.sh --no-web --window                           # chỉ cửa sổ OpenCV
 ```
-Mở giao diện: **http://localhost:8000** (trên Pi) hoặc **http://\<ip-pi\>:8000** (điện thoại cùng mạng – tiện nhập điểm đến).
-Chạm ô **Tìm đường** → gõ địa chỉ / chọn điểm yêu thích / *Tuyến demo*. Ở chế độ `--gps sim` có thanh kéo tốc độ để thử cảnh báo quá tốc độ.
+Mở giao diện: **http://localhost:8000** (trên Pi) hoặc **http://\<ip-pi\>:8000** (điện thoại cùng mạng).
+Không mở được camera thì chương trình **tự chuyển sang chế độ chỉ GPS** thay vì dừng.
+
+`--demo-route` dùng CSDL riêng `cache/demo_points.db` (nạp từ `data/demo_points.geojson`) nên không làm bẩn CSDL thật.
+Ở chế độ `--gps sim`, chạm ô **Tìm đường** để kéo thanh tốc độ – thử 3 mức quá tốc độ khi qua biển 40.
+
+### Mô phỏng toàn bộ luồng (không cần gì)
+```bash
+python tools/simulate_drive.py
+```
+In dòng thời gian mọi câu cảnh báo trên tuyến demo 1,3 km, 2 lượt: lượt 1 camera "thấy" biển W.224 và **tự học**;
+lượt 2 biển đó được **báo trước từ CSDL**, camera thấy lại thì không đọc lặp mà tăng số lần xác nhận.
 
 ### Tự khởi động khi bật xe
-Bật *auto login* vào desktop (`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin), rồi:
+Bật *Desktop Autologin* (`sudo raspi-config` → System Options → Boot / Auto Login), rồi:
 ```bash
-./deploy/setup_autostart.sh       # chương trình chạy nền (systemd --user) + Chromium kiosk toàn màn hình
+./deploy/setup_autostart.sh       # systemd --user + Chromium kiosk toàn màn hình
 journalctl --user -u adas -f      # xem log
 ```
 
 ---
 
-## 5. Hiệu chỉnh cho xe của anh
+## 4. Giới hạn tốc độ
+
+Màn hình **luôn** hiện một giới hạn và nguồn của nó:
+
+| Nguồn | Hiển thị | Khi nào |
+| --- | --- | --- |
+| Camera | `Biển P.127 · camera` | Model biển báo vừa xác nhận biển tốc độ (≥ 3/5 lần suy luận) |
+| CSDL | `CSDL · OpenStreetMap` / `camera tự học` / `nhập tay` | Xe vừa **đi qua** một điểm biển tốc độ đúng chiều |
+| Mặc định | `Mặc định TT 38/2024` – *Trong khu đông dân cư · đường hai chiều · ô tô* | Không có hai nguồn trên |
+
+Tốc độ mặc định (`data/speed_rules_vn.yaml`, theo Thông tư 38/2024/TT-BGTVT, không áp dụng cao tốc):
+
+| | Đường đôi / một chiều ≥ 2 làn | Đường hai chiều / một chiều 1 làn |
+| --- | --- | --- |
+| **Trong khu đông dân cư** (mọi xe cơ giới) | 60 | 50 |
+| Ngoài KDC – ô tô con ≤ 28 chỗ, tải ≤ 3,5 t (`car`) | 90 | 80 |
+| Ngoài KDC – ô tô > 28 chỗ, tải > 3,5 t (`heavy`) | 80 | 70 |
+| Ngoài KDC – **xe máy (mô tô)**, xe buýt, đầu kéo (`motorbike`) | 70 | 60 |
+| Ngoài KDC – ô tô kéo rơ moóc, xi téc (`trailer`) | 60 | 50 |
+| Xe gắn máy < 50 cm³ (`moped`) – mọi nơi | 40 | 40 |
+
+Chọn trong `config.yaml` → `speed_limit.vehicle` / `road_type`, hoặc đổi nhanh trong ngăn **Tìm đường → Cảnh báo tốc độ**.
+Trong / ngoài khu đông dân cư tự đổi khi gặp biển **R.420 / R.421** (camera hoặc CSDL) và được nhớ qua các lần khởi động.
+
+Giới hạn của biển được giữ đến khi: gặp biển mới / **DP.127** / **DP.135**, đổi khu dân cư, **xe rẽ sang đường khác**
+(hướng đi đổi ≥ 60° trong 50 m), hoặc quá 3 km. Điểm CSDL nằm sau biển camera > 150 m được coi là biển mới hơn.
+
+---
+
+## 5. Dữ liệu điểm cảnh báo
+
+CSDL: `data/points.db` (SQLite, mỗi xe một file, không đưa lên git). Loại điểm:
+`speed_limit` biển tốc độ · `speed_end` hết hạn chế · `speed_camera` **camera phạt nguội** · `traffic_camera` camera giám sát/đèn đỏ ·
+`prohibitory` biển cấm · `mandatory` hiệu lệnh · `warning` nguy hiểm · `school` trường học · `black_spot` điểm đen ·
+`residential_start` / `residential_end` (R.420/R.421) · `railway` · `toll`.
+
+| Cách nạp | Lệnh |
+| --- | --- |
+| **OpenStreetMap** cho một tỉnh/thành | `python tools/import_osm.py --area "Hồ Chí Minh"` (hoặc `--bbox nam,tây,bắc,đông`; `--save f.json` để nạp lại offline) |
+| Nhập file CSV / GeoJSON | `python tools/points.py import diem.csv` – nhập lại không trùng |
+| Xuất / sao lưu | `python tools/points.py export diem.geojson` · hoặc nút ⬇ GeoJSON / CSV trên dashboard |
+| Thêm tay | Nút **"+ Camera tại đây"** (1 chạm, có *Hoàn tác*) · `python tools/points.py add --type speed_camera --lat … --lon … --heading 135` |
+| Xem / dọn | `python tools/points.py stats` · `list --near 10.7769,106.7009` · `delete 42` · `prune --source camera --max-conf 0.5` |
+| **Tự học** | Tự động khi camera xác nhận biển (cần model biển báo VN) |
+
+Cột CSV: `id,type,code,name,lat,lon,heading,value,source,confirmations,confidence,created_at,updated_at,ext_id`
+— `heading` là **hướng áp dụng** (độ, 0 = Bắc, 90 = Đông), để trống = cả hai chiều.
+
+> Độ phủ `maxspeed` của OSM tại Việt Nam còn thưa và gần như chưa có `speed_camera` – thử nghiệm khung Quận 1 (TP.HCM)
+> lấy được 253 đoạn đường có `maxspeed`, 0 camera. Vì vậy camera tự học + nhập tay là nguồn bổ sung quan trọng.
+
+---
+
+## 6. Hiệu chỉnh
 
 | Việc | Cách |
-|---|---|
-| **Vùng làn phía trước** (`risk.ego_zone`) | Mở dashboard, nhìn hình thang trên video, chỉnh 4 điểm (tỉ lệ 0–1) cho khớp làn xe của mình. Vật ngoài vùng này không bị cảnh báo |
-| **Góc nhìn camera** (`camera.hfov_deg / vfov_deg`) | Camera Module 3: 66/41 · Wide: 102/67 · webcam: xem thông số |
-| **Khoảng cách** (`risk.distance_scale`) | Nhờ 1 người đứng cách camera 10 m: `python tools/calibrate_distance.py --real 10` |
-| **Độ nhạy cảnh báo** | `ttc_warn_s`, `ttc_danger_s`, `min_warn_dist_m`, `headway_s` (quy tắc 2 giây) |
-| **Vùng tìm biển báo** (`models.signs.roi`) | Biển VN đặt lề phải → mặc định nửa phải/phía trên. Lái xe bên trái/biển treo cao thì nới rộng |
-| **Tốc độ xử lý** | `models.objects.imgsz` 320–640, `models.signs.every_n_frames` 2–3 |
-
-Khi xe đứng yên/chạy rất chậm (< 5 km/h, theo GPS) chương trình **không đọc** cảnh báo va chạm (tránh kêu liên tục lúc kẹt xe), chỉ hiển thị.
-
----
-
-## 6. Model biển báo Việt Nam
-
-Model COCO đi kèm chỉ biết **biển STOP** và **đèn giao thông**. Để đọc biển VN, train model riêng theo
-**[training/README.md](training/README.md)** (có notebook Google Colab). Kết quả `signs_ncnn_model` chép vào `models/`
-là chương trình tự nhận. Ý nghĩa/câu đọc của từng biển nằm trong `data/signs_vi.yaml` – sửa tuỳ ý.
+| --- | --- |
+| Loại xe / loại đường | `speed_limit.vehicle`, `speed_limit.road_type` hoặc đổi trên dashboard |
+| Mốc đọc cảnh báo | `road_alerts.announce_m: [500, 200]`; hành lang `half_angle_deg`, bán kính `radius_m` |
+| Ngưỡng quá tốc độ | `alerts.overspeed.voice_kmh` (5), `beep_kmh` (10), `voice_cooldown_s` |
+| Chỉ tin biển tự học đã thấy ≥ 2 lần | `road_alerts.learn.min_confirmations_to_warn: 2` |
+| Vùng tìm biển trên ảnh | `models.signs.roi` – biển VN đặt lề phải → mặc định nửa phải/phía trên |
+| Góc nhìn camera | `camera.hfov_deg / vfov_deg` (Camera Module 3: 66/41) – dùng để ước lượng vị trí biển khi tự học |
+| Bật cảnh báo va chạm | `risk.enabled: true`, chỉnh `risk.ego_zone` cho khớp làn, `python tools/calibrate_distance.py --real 10` |
 
 ---
 
-## 7. Hiệu năng (ước tính trên Pi 5, CPU, có tản nhiệt)
+## 7. Google Maps API key (chỉ cần cho dẫn đường)
+
+1. **console.cloud.google.com** → tạo Project → gắn **Billing**.
+2. Bật **Routes API** và **Maps JavaScript API**; tạo 2 key: *máy chủ* (chỉ Routes API) và *trình duyệt*
+   (chỉ Maps JavaScript API, giới hạn website `http://localhost:8000/*`, `http://<ip-pi>:8000/*`).
+3. Tạo file `~/adas-pi5/.env` (không chia sẻ):
+   ```bash
+   GOOGLE_ROUTES_API_KEY=AIza...máy-chủ
+   GOOGLE_MAPS_JS_KEY=AIza...trình-duyệt
+   ```
+4. Đặt **Budget alert** trong Billing. Không có key vẫn chạy: bản đồ SVG đơn giản + tuyến demo.
+
+---
+
+## 8. Model biển báo Việt Nam
+
+Model COCO kèm sẵn chỉ biết **biển STOP** và **đèn giao thông**. Để camera đọc biển VN (P.127, P.102, R.420…) và **tự học
+bản đồ biển báo**, train model riêng theo **[training/README.md](training/README.md)** (có notebook Colab), chép
+`signs_ncnn_model` vào `models/`. Ý nghĩa/câu đọc từng biển: `data/signs_vi.yaml`.
+Chưa có model này thì các cảnh báo từ CSDL + tốc độ mặc định vẫn hoạt động đầy đủ.
+
+---
+
+## 9. Hiệu năng (ước tính Pi 5, CPU, có tản nhiệt)
 
 | Tác vụ | Thời gian |
-|---|---|
-| YOLO26n NCNN – người/xe (imgsz 416) | ~35–50 ms |
-| YOLO26n NCNN – biển báo (imgsz 640, cách 1 khung) | ~65–90 ms |
-| Toàn hệ thống | ~8–12 FPS (đủ cho cảnh báo trong phố) |
-
-Muốn mượt hơn: imgsz 320, `every_n_frames: 3`, hoặc AI HAT+ (Hailo). Theo dõi nhiệt độ CPU ở thanh trạng thái (đỏ khi ≥ 75 °C).
+| --- | --- |
+| Truy vấn hành lang `corridor()`, CSDL 30 000 điểm | đo trên PC: 0,16 ms (12 điểm/km²) – 2,3 ms (300 điểm/km²); Pi 5 ước tính chậm hơn 2–3 lần, chạy 5 Hz |
+| YOLO26n NCNN – đèn giao thông (imgsz 416) | ~35–50 ms |
+| YOLO biển báo (imgsz 640, cách 1 khung) | ~65–90 ms |
+| Piper tổng hợp 1 câu cảnh báo (~3 s âm thanh) | ~0,3–0,6 s (câu cố định được đệm sẵn) |
 
 ---
 
-## 8. Cấu trúc thư mục
+## 10. Cấu trúc thư mục
 
-```
+```text
 adas-pi5/
-├── config.yaml              ← toàn bộ tham số
-├── install.sh / run.sh
-├── adas/                    ← mã nguồn Python
-│   ├── main.py              điểm khởi chạy, ghép các luồng
-│   ├── camera.py            Picamera2 / rpicam-vid / USB / file video (luôn lấy khung mới nhất)
-│   ├── detector.py          bọc YOLO (NCNN/.pt/ONNX)
-│   ├── tracker.py           bám đối tượng IoU
-│   ├── risk.py              khoảng cách, TTC, vùng làn, mức nguy hiểm
-│   ├── signs.py             tra cứu QCVN + xác nhận biển + tốc độ tối đa
-│   ├── traffic_light.py     màu đèn (HSV)
-│   ├── vision.py            luồng thị giác + vẽ HUD
-│   ├── gps.py               NMEA serial + GPS giả lập
-│   ├── navigation.py        Google Routes API, bám tuyến, đọc chỉ dẫn, tính lại đường
-│   ├── tts.py               Piper/espeak-ng, hàng đợi ưu tiên
-│   ├── alerts.py            gom cảnh báo, chống lặp
-│   ├── vi_text.py           đọc số thành chữ tiếng Việt
-│   ├── web.py               FastAPI: MJPEG, WebSocket, API
-│   └── static/              dashboard React đã build
-├── web/                     ← mã nguồn React (npm run build → adas/static)
-├── data/signs_vi.yaml       ← ý nghĩa & câu đọc biển báo
-├── data/demo_route.json     ← tuyến demo (Q.1, TP.HCM – tọa độ gần đúng)
-├── models/                  ← yolo26n_ncnn_model (kèm sẵn), signs_ncnn_model (tự train), voices/
-├── training/                ← train biển báo (script + Colab)
-├── tools/                   ← camera_test, gps_monitor, benchmark, calibrate_distance, ui_preview, export_models
-├── deploy/                  ← systemd user service + Chromium kiosk
-└── tests/                   ← pytest (40 test cho các module thuần)
+├── config.yaml                 ← toàn bộ tham số
+├── adas/
+│   ├── main.py                 ghép các luồng; tự chuyển chế độ chỉ GPS khi không có camera
+│   ├── speed_limit.py          SpeedLimitResolver + bảng TT 38/2024
+│   ├── pointdb.py              CSDL điểm cảnh báo SQLite: hành lang ±30°, tự học (gộp 30 m), CSV/GeoJSON
+│   ├── road_alerts.py          RoadAlertEngine: mốc 500/200 m, đi qua điểm, tự học từ camera, quá tốc độ
+│   ├── osm_import.py           Overpass API -> điểm tốc độ / camera
+│   ├── alerts.py               gom cảnh báo, ưu tiên, quá tốc độ 3 mức
+│   ├── signs.py · vision.py    nhận diện + xác nhận biển báo, đèn giao thông, (va chạm)
+│   ├── navigation.py           Google Routes API
+│   ├── gps.py · geo.py         NMEA / GPS giả lập, hình học địa lý
+│   ├── tts.py · vi_text.py     Piper / espeak-ng, đọc số tiếng Việt
+│   ├── web.py                  FastAPI: WebSocket, API điểm cảnh báo, MJPEG
+│   └── static/                 dashboard React đã build
+├── web/                        mã nguồn React (npm run build -> adas/static)
+├── data/
+│   ├── speed_rules_vn.yaml     tốc độ mặc định TT 38/2024
+│   ├── signs_vi.yaml           ý nghĩa & câu đọc biển báo (QCVN 41:2019)
+│   ├── demo_route.json         tuyến demo (Q.1, TP.HCM – toạ độ gần đúng)
+│   └── demo_points.geojson     8 điểm cảnh báo mẫu dọc tuyến demo
+├── models/                     yolo26n_ncnn_model + yolo26n.pt + voices/ (kèm sẵn), signs_ncnn_model (tự train)
+├── tools/                      simulate_drive, import_osm, points, make_demo_points, ui_preview, gps_monitor…
+├── docs/THUYET_MINH.md         thuyết minh đồ án
+└── tests/                      pytest: test_core.py (v1) + test_road.py (cảnh báo giao thông)
 ```
 
-Sửa giao diện trên PC: `python tools/ui_preview.py` (dữ liệu giả, cổng 8001) rồi
+Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tuyến demo, cổng 8001; `--no-camera` để xem chế độ chỉ GPS) rồi
 `cd web && npm install && PI_HOST=http://localhost:8001 npm run dev`.
 
 ---
 
-## 9. Xử lý sự cố
+## 11. Xử lý sự cố
 
 | Hiện tượng | Cách xử lý |
-|---|---|
-| Log báo `picamera2: ...` rồi chuyển sang `rpicam` | Bình thường – venv không import được picamera2 (lệch phiên bản numpy). Camera vẫn chạy qua `rpicam-vid` |
-| Không mở được camera nào | `rpicam-hello --list-cameras`; kiểm tra cáp CSI (mặt tiếp xúc đúng chiều) |
-| GPS mãi "chưa fix" | Ra ngoài trời 1–3 phút; `python tools/gps_monitor.py --raw` xem có câu `$GPRMC/$GNRMC` không; thử `--port /dev/serial0` |
-| Không có tiếng | Chọn đầu ra âm thanh ở biểu tượng loa trên desktop; thử `player: [pw-play]` trong config |
-| `Routes API lỗi 403` | Chưa bật Routes API / key bị giới hạn sai / chưa gắn Billing |
-| Bản đồ báo lỗi tải | Kiểm tra mạng và key trình duyệt có cho phép đúng địa chỉ `http://...:8000/*` |
-| FPS thấp, CPU > 80 °C | Lắp Active Cooler, giảm `imgsz`, tăng `every_n_frames` |
+| --- | --- |
+| Giới hạn luôn là "Mặc định" | CSDL trống quanh khu vực → `tools/import_osm.py`, nhập file, hoặc train model biển báo để tự học |
+| Không báo điểm dù ở gần | Điểm có `heading` ngược chiều xe, hoặc lệch > 30° so với hướng đi; xe đứng yên thì hướng GPS chưa có |
+| `import_osm.py` báo 429/504 | Overpass công cộng đang bận – script tự thử lại; tỉnh lớn nên chia nhỏ bằng `--bbox` |
+| Log `picamera2: ...` rồi chuyển `rpicam` | Bình thường – camera vẫn chạy qua `rpicam-vid` |
+| GPS mãi "chưa fix" | Ra ngoài trời 1–3 phút; `python tools/gps_monitor.py --raw`; thử `--port /dev/serial0` |
+| Không có tiếng | Chọn đầu ra âm thanh trên desktop; thử `player: [pw-play]`; cần `piper-tts >= 1.5` |
+| `Routes API lỗi 403` | Chưa bật Routes API / key giới hạn sai / chưa gắn Billing |
 
 ---
 
 ## ⚠️ Lưu ý
 
-- Đây là **thiết bị hỗ trợ** mang tính nghiên cứu/học tập, **không thay thế sự chú ý của tài xế** và chưa được kiểm định
-  như hệ thống ADAS thương mại. Không thao tác màn hình khi đang lái – nhập điểm đến trước khi xuất phát.
-- Gắn camera/màn hình không che tầm nhìn, dây gọn gàng, cố định chắc chắn.
-- Ultralytics YOLO theo giấy phép **AGPL-3.0**. Dùng cho sản phẩm thương mại đóng mã nguồn cần mua giấy phép Enterprise của Ultralytics.
-- Dữ liệu bản đồ/chỉ đường thuộc Google – tuân thủ Điều khoản Google Maps Platform.
+- Đây là **thiết bị hỗ trợ** mang tính nghiên cứu/học tập, **không thay thế sự chú ý của tài xế** và biển báo thực tế.
+  Dữ liệu điểm cảnh báo có thể thiếu hoặc lỗi thời; bảng tốc độ mặc định cần đối chiếu văn bản gốc.
+- Không thao tác màn hình khi đang lái – nút "+ Camera tại đây" nên do người ngồi cạnh bấm.
+- YOLO (Ultralytics) theo giấy phép **AGPL-3.0**. Giọng Piper `vi_VN-vais1000-medium`: dữ liệu VAIS-1000, **CC BY 4.0**.
+  Dữ liệu OSM © OpenStreetMap contributors, **ODbL**. Bản đồ/chỉ đường Google tuân thủ Điều khoản Google Maps Platform.
 
 ---
 *AI Học Lập Trình – Trương Tấn Nghĩa*

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cài đặt Thiết bị hỗ trợ tài xế trên Raspberry Pi 5 (Raspberry Pi OS 64-bit Bookworm/Trixie)
+# Cài đặt Thiết bị cảnh báo giao thông (kiểu Vietmap) trên Raspberry Pi 5 (Raspberry Pi OS 64-bit Bookworm/Trixie)
 #   chmod +x install.sh && ./install.sh            # cài cơ bản
 #   ./install.sh --uart                            # + bật UART cho module GPS nối GPIO14/15
 set -euo pipefail
@@ -31,11 +31,13 @@ if [[ -f models/yolo26n_ncnn_model/model.ncnn.param ]]; then
 else
   python tools/export_models.py || warn "Xuất NCNN lỗi – chương trình sẽ dùng tạm yolo26n.pt (chậm hơn)."
 fi
-[[ -f models/signs_ncnn_model/model.ncnn.param ]] || warn "Chưa có model biển báo VN – xem training/README.md (tạm dùng biển STOP của COCO)."
+[[ -f models/signs_ncnn_model/model.ncnn.param ]] || warn "Chưa có model biển báo VN – xem training/README.md (tạm dùng biển STOP của COCO; cảnh báo tốc độ/camera vẫn chạy từ CSDL)."
 
-step "4/6 Giọng đọc tiếng Việt (Piper vi_VN-vais1000-medium)"
+step "4/6 Giọng đọc tiếng Việt (Piper vi_VN-vais1000-medium – đã kèm sẵn trong repo)"
 mkdir -p models/voices
-if [[ ! -f models/voices/vi_VN-vais1000-medium.onnx ]]; then
+if [[ -f models/voices/vi_VN-vais1000-medium.onnx ]]; then
+  echo "Đã có models/voices/vi_VN-vais1000-medium.onnx"
+else
   python -m piper.download_voices vi_VN-vais1000-medium --download-dir models/voices \
     || warn "Không tải được giọng Piper – sẽ dùng espeak-ng."
 fi
@@ -56,7 +58,9 @@ fi
 
 chmod +x run.sh deploy/*.sh 2>/dev/null || true
 echo -e "\n${GREEN}Xong!${NC}
-  Chạy thử không cần phần cứng :  ./run.sh --source <video.mp4> --gps sim --demo-route
+  Mô phỏng toàn bộ luồng cảnh báo:  python tools/simulate_drive.py
+  Chạy thử không cần camera     :  ./run.sh --source none --gps sim --demo-route
+  Nạp camera/biển tốc độ từ OSM :  python tools/import_osm.py --area "Hồ Chí Minh"
   Chạy thật trên xe            :  ./run.sh
   Mở giao diện                 :  http://localhost:8000  (hoặc http://$(hostname -I | awk '{print $1}'):8000 từ điện thoại)
   Tự khởi động khi bật xe      :  ./deploy/setup_autostart.sh"

@@ -61,6 +61,52 @@ export function useRoute(version) {
   return route;
 }
 
+function distM(a, b, c, d) {
+  const k = Math.PI / 180;
+  const x = (d - b) * k * Math.cos(((a + c) / 2) * k);
+  return Math.hypot(x, (c - a) * k) * 6371000;
+}
+
+/** Điểm cảnh báo để vẽ lên bản đồ: theo khung tuyến đang dẫn đường, hoặc bán kính 3 km quanh xe.
+ *  Tải lại khi đổi tuyến, đi xa > 1 km, CSDL thay đổi (refreshKey) hoặc mỗi 60 giây. */
+export function usePoints(gps, route, refreshKey) {
+  const [points, setPoints] = useState([]);
+  const [tick, setTick] = useState(0);
+  const last = useRef({});
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
+  const lat = gps?.valid ? gps.lat : null;
+  const lon = gps?.valid ? gps.lon : null;
+  useEffect(() => {
+    const L = last.current;
+    let url;
+    if (route?.path?.length) {
+      if (L.rv === route.version && L.rk === refreshKey && L.tick === tick) return;
+      const lats = route.path.map((p) => p[0]);
+      const lons = route.path.map((p) => p[1]);
+      const pad = 0.006;
+      url = `/api/points?bbox=${Math.min(...lats) - pad},${Math.min(...lons) - pad},${Math.max(...lats) + pad},${Math.max(...lons) + pad}`;
+      Object.assign(L, { rv: route.version, lat: null });
+    } else if (lat !== null) {
+      const moved = L.lat == null ? Infinity : distM(L.lat, L.lon, lat, lon);
+      if (moved < 1000 && L.rk === refreshKey && L.tick === tick && L.rv == null) return;
+      url = `/api/points?lat=${lat}&lon=${lon}&radius=3000`;
+      Object.assign(L, { rv: null, lat, lon });
+    } else {
+      return;
+    }
+    L.rk = refreshKey;
+    L.tick = tick;
+    fetch(url)
+      .then((r) => r.json())
+      .then((d) => setPoints(d.points || []))
+      .catch(() => {});
+  }, [route?.version, lat === null ? null : Math.round(lat * 200), lon === null ? null : Math.round(lon * 200), refreshKey, tick]); // eslint-disable-line
+  return points;
+}
+
 export async function postJSON(url, body, method = "POST") {
   const r = await fetch(url, {
     method,

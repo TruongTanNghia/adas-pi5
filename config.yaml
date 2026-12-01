@@ -1,5 +1,5 @@
 # ==================================================================
-#  CẤU HÌNH THIẾT BỊ HỖ TRỢ TÀI XẾ – Raspberry Pi 5
+#  CẤU HÌNH THIẾT BỊ CẢNH BÁO GIAO THÔNG (kiểu Vietmap) – Raspberry Pi 5
 #  Mọi khoá bỏ trống sẽ lấy giá trị mặc định trong adas/config.py
 # ==================================================================
 
@@ -29,7 +29,34 @@ models:
     confirm_hits: 3     # xuất hiện >= 3 lần trong 5 lần suy luận mới xác nhận
     confirm_window: 5
 
+# ------------------------------------------------------------------
+#  GIỚI HẠN TỐC ĐỘ – ưu tiên: biển P.127 camera > điểm CSDL > mặc định TT 38/2024
+# ------------------------------------------------------------------
+speed_limit:
+  vehicle: car            # car (ô tô) | motorbike (xe máy) | heavy (tải/khách lớn) | trailer | moped (xe gắn máy)
+  road_type: undivided    # undivided = đường hai chiều | divided = đường đôi / một chiều >= 2 làn
+  start_in_residential: true   # khi chưa gặp R.420/R.421 coi như đang trong khu đông dân cư
+  rules: data/speed_rules_vn.yaml   # bảng tốc độ mặc định theo Thông tư 38/2024
+  camera_fresh_m: 150     # biển camera thắng điểm CSDL trong phạm vi này (cùng một cột biển)
+  max_hold_m: 3000        # giữ giới hạn của biển tối đa 3 km nếu không gặp biển mới
+  turn_reset_deg: 60      # rẽ >= 60° -> sang đường khác, bỏ giới hạn của biển cũ
+
+# ------------------------------------------------------------------
+#  CẢNH BÁO PHÍA TRƯỚC (camera phạt nguội, biển báo, trường học, điểm đen…)
+# ------------------------------------------------------------------
+road_alerts:
+  db: data/points.db      # CSDL điểm cảnh báo (SQLite) – sao lưu: python tools/points.py export file.geojson
+  radius_m: 500           # tìm điểm phía trước trong bán kính
+  half_angle_deg: 30      # hành lang ±30° quanh hướng đi
+  heading_tol_deg: 45     # chỉ lấy điểm có hướng áp dụng trùng hướng xe (±45°)
+  announce_m: [500, 200]  # mốc đọc "Phía trước ... mét có ..."
+  learn:
+    enabled: true         # camera thấy biển -> tự lưu vào CSDL kèm vị trí + hướng
+    merge_radius_m: 30    # gộp các lần thấy cùng biển trong bán kính 30 m
+    min_confirmations_to_warn: 1   # tăng lên 2 nếu muốn chỉ báo biển tự học đã thấy >= 2 lần
+
 risk:
+  enabled: false          # CẢNH BÁO VA CHẠM – tính năng phụ, đổi thành true để bật
   # Vùng làn xe phía trước (tỉ lệ khung: [x, y]). Xem video trên web rồi chỉnh cho khớp làn.
   ego_zone: [[0.15, 1.0], [0.44, 0.55], [0.56, 0.55], [0.85, 1.0]]
   ttc_warn_s: 3.0       # thời gian va chạm < 3 s -> cảnh báo
@@ -71,8 +98,13 @@ voice:
   player: [aplay, -q]   # loa USB/HDMI/Bluetooth qua PipeWire: có thể dùng [pw-play]
 
 alerts:
-  overspeed_tolerance_kmh: 3
-  warn_cooldown_s: 7
+  overspeed:
+    show_kmh: 1           # vượt 1–5 km/h: chỉ hiện chữ trên màn hình
+    voice_kmh: 5          # vượt > 5 km/h: đọc "Bạn đã chạy quá tốc độ…"
+    beep_kmh: 10          # vượt > 10 km/h: beep + đọc
+    voice_cooldown_s: 20  # chống lặp: nhắc lại sau 20 s nếu vẫn quá tốc độ
+    beep_cooldown_s: 8
+  warn_cooldown_s: 7      # (cảnh báo va chạm)
   danger_cooldown_s: 3
 
 web:
