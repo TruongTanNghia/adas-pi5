@@ -25,7 +25,7 @@ step "1/6 Gói hệ thống (camera, âm thanh, giọng đọc dự phòng)"
 sudo apt update
 sudo apt install -y python3-venv python3-pip python3-picamera2 python3-libcamera rpicam-apps \
     espeak-ng alsa-utils curl
-if [[ $LITE == 1 ]]; then sudo apt install -y python3-numpy python3-yaml; fi
+if [[ $LITE == 1 ]]; then sudo apt install -y python3-numpy python3-yaml python3-opencv; fi  # OpenCV apt: hiện video camera
 
 step "2/6 Môi trường Python (.venv, dùng chung picamera2 của hệ thống)"
 if [[ ! -d .venv ]]; then
@@ -36,7 +36,7 @@ source .venv/bin/activate
 python -m pip install --upgrade pip wheel
 if [[ $LITE == 1 ]]; then
   pip install -r requirements-lite.txt
-  if ! python -c "import numpy, fastapi, uvicorn, websockets, serial, pynmea2, yaml"; then
+  if ! python -c "import cv2, numpy, fastapi, uvicorn, websockets, serial, pynmea2, yaml"; then
     warn "Cài gói Python chưa xong – xem lỗi pip ở trên rồi chạy lại ./install.sh"
     exit 1
   fi

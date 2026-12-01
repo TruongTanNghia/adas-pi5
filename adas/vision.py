@@ -45,8 +45,9 @@ class VisionPipeline(threading.Thread):
         scfg = cfg["models"]["signs"]
         self.sign_cfg = scfg
         self.sign_det = None
+        self.ai_error = None    # lý do không chạy được AI (vd. Pi OS 32-bit không có PyTorch) -> chỉ hiện video
         if scfg.get("enabled") and resolve_model_path(scfg["path"]):
-            self.sign_det = YoloDetector(scfg["path"], scfg["imgsz"], scfg["conf"], scfg.get("iou", 0.5))
+            self.sign_det = self._detector(scfg)
         elif scfg.get("enabled"):
             log.warning("Chưa có model biển báo (%s) – tạm dùng lớp 'stop sign' của COCO. "
                         "Xem training/README.md để train model biển báo Việt Nam.", scfg["path"])
@@ -58,11 +59,16 @@ class VisionPipeline(threading.Thread):
         if self.sign_det is None:
             wanted.add("stop sign")
         self.obj_det = None
-        if wanted:
-            self.obj_det = YoloDetector(ocfg["path"], ocfg["imgsz"], ocfg["conf"], ocfg.get("iou", 0.5))
-            self.obj_det.classes = self.obj_det.class_ids(wanted) or None
-        log.info("Thị giác: biển báo=%s, đèn=%s, va chạm=%s", "model VN" if self.sign_det else "STOP (COCO)",
-                 "bật" if "traffic light" in wanted else "tắt", "bật" if self.collision else "tắt")
+        if wanted and not self.ai_error:
+            self.obj_det = self._detector(ocfg)
+            if self.obj_det:
+                self.obj_det.classes = self.obj_det.class_ids(wanted) or None
+        if self.ai_error:
+            log.warning("Không chạy được AI nhận diện (%s) – camera chỉ hiển thị video, không đọc biển báo",
+                        self.ai_error)
+        else:
+            log.info("Thị giác: biển báo=%s, đèn=%s, va chạm=%s", "model VN" if self.sign_det else "STOP (COCO)",
+                     "bật" if "traffic light" in wanted else "tắt", "bật" if self.collision else "tắt")
 
         self.catalog = SignCatalog(resolve_path(scfg["catalog"]))
         self.signs = SignTracker(self.catalog, scfg["confirm_hits"], scfg["confirm_window"],
@@ -70,6 +76,15 @@ class VisionPipeline(threading.Thread):
         tl = cfg["traffic_light"]
         self.tl_cfg = tl
         self.light_tracker = LightStateTracker(tl["confirm_frames"])
+
+    def _detector(self, mcfg: dict):
+        try:
+            return YoloDetector(mcfg["path"], mcfg["imgsz"], mcfg["conf"], mcfg.get("iou", 0.5))
+        except ImportError as e:      # thiếu ultralytics/torch (Pi OS 32-bit, bản cài gọn)
+            self.ai_error = f"thiếu thư viện {e.name or e}"
+        except Exception as e:
+            self.ai_error = str(e)
+        return None
 
     def stop(self):
         self._running = False
