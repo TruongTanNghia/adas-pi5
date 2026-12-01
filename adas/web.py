@@ -205,6 +205,28 @@ def create_app(ctx: AppContext) -> FastAPI:
         ctx.nav.cancel()
         return {"ok": True}
 
+    @app.post("/api/view")
+    def api_view(payload: dict = Body(default={})):
+        """Tab giao diện: "camera" = dừng mô phỏng (tuyến demo + GPS giả lập) để xem camera;
+        "sim" = chạy lại mô phỏng (chỉ khi GPS đang ở chế độ giả lập). GPS thật thì không đụng tới."""
+        view = payload.get("view")
+        g, nav = ctx.gps, ctx.nav
+        sim = getattr(g, "source", "") == "sim"
+        if view == "camera":
+            with nav._lock:
+                demo = nav.route is not None and nav.route.is_demo
+            if demo:
+                nav.cancel()
+            if sim:
+                g.paused = True          # đứng yên, tốc độ 0 – không báo quá tốc độ giả
+        elif view == "sim" and sim:
+            g.paused = False
+            with nav._lock:
+                idle = nav.route is None
+            if idle:
+                nav.set_destination("demo")
+        return {"ok": True, "view": view, "sim_gps": sim, "nav": nav.snapshot()["status"]}
+
     @app.post("/api/voice/test")
     def api_voice_test(payload: dict = Body(default={})):
         text = payload.get("text") or "Xin chào, đây là thiết bị hỗ trợ lái xe."

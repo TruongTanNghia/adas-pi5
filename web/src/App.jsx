@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useAdasState, useConfig, usePoints, useRoute } from "./api.js";
+import { postJSON, useAdasState, useConfig, usePoints, useRoute } from "./api.js";
 import MapView from "./components/MapView.jsx";
 import {
   AlertLog, NavCard, SearchDrawer, SignStrip, StatusBar, TrafficLight, VideoPanel,
@@ -45,11 +45,12 @@ export default function App() {
   const vision = state?.vision;
   const camOn = state?.system?.camera_on !== false;
   const os = road?.overspeed?.level || 0;
-  // 2 tab: "Mô phỏng" (giới hạn tốc độ + điểm phía trước, mặc định) và "Camera" (video). Ghi nhớ tab đã chọn.
+  // 2 tab: "Mô phỏng" (tuyến demo + GPS giả lập, mặc định) và "Camera" (dừng mô phỏng, xem video).
   const [view, setView] = useState(() => localStorage.getItem(VIEW_KEY) || "sim");
   const pickView = (v) => {
     setView(v);
     localStorage.setItem(VIEW_KEY, v);
+    postJSON("/api/view", { view: v }).catch(() => {}); // máy chủ dừng / chạy lại mô phỏng
   };
   const showCam = view === "camera";
 

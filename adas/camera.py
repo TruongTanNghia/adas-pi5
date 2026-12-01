@@ -86,16 +86,11 @@ class Picamera2Source(FrameSource):
                 self.cam.set_controls({"AfMode": controls.AfModeEnum.Continuous})
             except Exception:
                 pass
-        crop = None
-        try:  # vùng cảm biến thực dùng (sau khi ISP cắt theo tỉ lệ khung) -> góc nhìn thật
-            sc = self.cam.capture_metadata().get("ScalerCrop")
-            if sc:
-                crop = (sc[2], sc[3])
-        except Exception:
-            pass
-        if crop is None and self.mode:
-            crop = ar_crop(self.mode.crop[2], self.mode.crop[3], width, height)
-        self.fov = effective_fov(self.sensor, pixel_array, crop)
+        # vùng cảm biến thực dùng (ISP cắt giữa theo tỉ lệ khung) -> góc nhìn thật. Không gọi capture_metadata():
+        # lệnh đó chờ khung hình không giới hạn thời gian – camera lỗi cáp sẽ làm treo cả chương trình.
+        if self.mode:
+            self.fov = effective_fov(self.sensor, pixel_array,
+                                     ar_crop(self.mode.crop[2], self.mode.crop[3], width, height))
 
     def read(self):
         frame = self.cam.capture_array("main")
@@ -241,6 +236,7 @@ def open_source(cam_cfg: dict, override: str | None = None) -> FrameSource:
             cam_cfg["_fov"] = s.fov   # dùng khi hfov_deg/vfov_deg = auto (xem sensor.fov_of)
             return s
         except Exception as e:  # thử nguồn tiếp theo
+            log.warning("Camera %s lỗi: %s", kind, e)
             errors.append(f"{kind}: {e}")
     raise RuntimeError("Không mở được camera nào -> " + " | ".join(errors))
 
