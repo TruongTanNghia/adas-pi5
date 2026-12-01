@@ -1,0 +1,17 @@
+# Dịch vụ systemd CẤP NGƯỜI DÙNG (để phát được âm thanh qua PipeWire của phiên desktop)
+# Cài bằng: ./deploy/setup_autostart.sh
+[Unit]
+Description=ADAS Pi5 - Thiet bi ho tro tai xe
+After=network-online.target pipewire.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/adas-pi5
+ExecStart=%h/adas-pi5/run.sh
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

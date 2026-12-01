@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+cache/
+runs/
+models/*.pt
+models/voices/
+models/signs_ncnn_model/
+web/node_modules/
+*.mp4
+calib.jpg
+camera_test.jpg

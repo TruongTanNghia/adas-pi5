@@ -1,0 +1,87 @@
+{
+ "_label": "Chợ Bến Thành (tuyến demo)",
+ "routes": [
+  {
+   "distanceMeters": 1318,
+   "duration": "220s",
+   "polyline": {
+    "encodedPolyline": "amx`AwsfjStA_BtA}AtA}AvA_BtA_BtA}AtA}AtA_B~AfB|AhB|AhB~AfB~AfB|AhB|AhB~AfBt@w@r@y@t@w@"
+   },
+   "legs": [
+    {
+     "steps": [
+      {
+       "distanceMeters": 565,
+       "staticDuration": "90s",
+       "polyline": {
+        "encodedPolyline": "amx`AwsfjStA_BtA}AtA}AvA_BtA_BtA}AtA}AtA_B"
+       },
+       "startLocation": {
+        "latLng": {
+         "latitude": 10.77985,
+         "longitude": 106.699
+        }
+       },
+       "endLocation": {
+        "latLng": {
+         "latitude": 10.7764,
+         "longitude": 106.7028
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "DEPART",
+        "instructions": "Đi về hướng đông nam trên Đồng Khởi"
+       }
+      },
+      {
+       "distanceMeters": 624,
+       "staticDuration": "100s",
+       "polyline": {
+        "encodedPolyline": "oww`AokgjS~AfB|AhB|AhB~AfB~AfB|AhB|AhB~AfB"
+       },
+       "startLocation": {
+        "latLng": {
+         "latitude": 10.7764,
+         "longitude": 106.7028
+        }
+       },
+       "endLocation": {
+        "latLng": {
+         "latitude": 10.7726,
+         "longitude": 106.6986
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_RIGHT",
+        "instructions": "Rẽ phải vào Lê Lợi"
+       }
+      },
+      {
+       "distanceMeters": 129,
+       "staticDuration": "30s",
+       "polyline": {
+        "encodedPolyline": "w_w`AgqfjSt@w@r@y@t@w@"
+       },
+       "startLocation": {
+        "latLng": {
+         "latitude": 10.7726,
+         "longitude": 106.6986
+        }
+       },
+       "endLocation": {
+        "latLng": {
+         "latitude": 10.7718,
+         "longitude": 106.69945
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_LEFT",
+        "instructions": "Rẽ trái vào Phan Châu Trinh\nĐiểm đến sẽ ở bên phải"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

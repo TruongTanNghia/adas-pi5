@@ -1,0 +1,83 @@
+# ==================================================================
+#  CẤU HÌNH THIẾT BỊ HỖ TRỢ TÀI XẾ – Raspberry Pi 5
+#  Mọi khoá bỏ trống sẽ lấy giá trị mặc định trong adas/config.py
+# ==================================================================
+
+camera:
+  source: auto          # auto (Pi Camera -> rpicam-vid -> USB) | picamera2 | rpicam | usb | đường dẫn video
+  device: 0             # chỉ số webcam USB khi source = usb
+  width: 1280           # nên là bội số của 64 nếu dùng rpicam
+  height: 720
+  fps: 30
+  hflip: false          # lật ảnh nếu gắn camera ngược
+  vflip: false
+  hfov_deg: 66          # góc nhìn ngang – Camera Module 3: 66 | bản Wide: 102
+  vfov_deg: 41          # góc nhìn dọc  – Camera Module 3: 41 | bản Wide: 67
+
+models:
+  objects:              # người, xe, động vật, đèn giao thông (COCO)
+    path: models/yolo26n_ncnn_model
+    imgsz: 416          # 320 = nhanh hơn, 640 = xa hơn/chính xác hơn
+    conf: 0.35
+  signs:                # model biển báo Việt Nam (tự train – xem training/README.md)
+    enabled: true
+    path: models/signs_ncnn_model
+    imgsz: 640
+    conf: 0.5
+    every_n_frames: 2   # chạy biển báo cách 1 khung để tiết kiệm CPU
+    roi: [0.35, 0.0, 1.0, 0.75]   # chỉ tìm biển ở nửa phải/phía trên (biển VN đặt lề phải)
+    confirm_hits: 3     # xuất hiện >= 3 lần trong 5 lần suy luận mới xác nhận
+    confirm_window: 5
+
+risk:
+  # Vùng làn xe phía trước (tỉ lệ khung: [x, y]). Xem video trên web rồi chỉnh cho khớp làn.
+  ego_zone: [[0.15, 1.0], [0.44, 0.55], [0.56, 0.55], [0.85, 1.0]]
+  ttc_warn_s: 3.0       # thời gian va chạm < 3 s -> cảnh báo
+  ttc_danger_s: 1.6     # < 1.6 s -> NGUY HIỂM, phanh
+  min_warn_dist_m: 12   # cảnh báo khi gần hơn max(12 m, tốc độ x 2 s)
+  min_danger_dist_m: 5
+  headway_s: 2.0        # quy tắc 2 giây giữ khoảng cách
+  distance_scale: 1.0   # hệ số hiệu chỉnh khoảng cách (tools/calibrate_distance.py)
+  min_active_speed_kmh: 5   # xe dừng/chạy rất chậm -> không đọc cảnh báo va chạm
+
+gps:
+  source: serial        # serial (module GPS) | sim (giả lập để test) | none
+  port: /dev/ttyAMA0    # UART GPIO14/15 trên Pi 5. GPS USB: /dev/ttyACM0 hoặc /dev/ttyUSB0
+  baud: 9600            # NEO-6M/M8N mặc định 9600
+  sim_start: [10.77985, 106.69900]   # vị trí giả lập (Nhà thờ Đức Bà, TP.HCM)
+  sim_speed_kmh: 35
+
+navigation:
+  # Google Maps Platform – nên dùng biến môi trường thay vì ghi key vào file:
+  #   GOOGLE_ROUTES_API_KEY  (bật "Routes API")
+  #   GOOGLE_MAPS_JS_KEY     (bật "Maps JavaScript API", giới hạn theo HTTP referrer)
+  routes_api_key: ""
+  maps_js_key: ""
+  map_id: DEMO_MAP_ID   # Map ID cho Advanced Marker (tạo trong Google Cloud Console nếu muốn style riêng)
+  travel_mode: DRIVE    # DRIVE (ô tô) | TWO_WHEELER (xe máy – bản beta, giá cao hơn)
+  routing_preference: TRAFFIC_AWARE   # TRAFFIC_UNAWARE rẻ hơn, không tính kẹt xe
+  language: vi
+  region: vn
+  announce_m: [800, 300, 100]   # các mốc đọc "Sau ... mét, rẽ ..."
+  offroute_m: 45                # lệch tuyến bao nhiêu mét thì tính lại đường
+  favorites:                    # điểm đến nhanh trên màn hình
+    - {label: "Chợ Bến Thành", destination: "Chợ Bến Thành, Quận 1, TP.HCM"}
+    - {label: "Sân bay Tân Sơn Nhất", destination: "Sân bay Tân Sơn Nhất, TP.HCM"}
+
+voice:
+  engine: auto          # auto (Piper -> espeak-ng) | piper | espeak | none
+  piper_model: models/voices/vi_VN-vais1000-medium.onnx
+  length_scale: 1.0     # < 1 đọc nhanh hơn
+  player: [aplay, -q]   # loa USB/HDMI/Bluetooth qua PipeWire: có thể dùng [pw-play]
+
+alerts:
+  overspeed_tolerance_kmh: 3
+  warn_cooldown_s: 7
+  danger_cooldown_s: 3
+
+web:
+  host: 0.0.0.0
+  port: 8000
+  stream_width: 960     # độ rộng video gửi lên giao diện
+  stream_fps: 15
+  jpeg_quality: 70

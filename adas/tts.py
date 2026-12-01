@@ -1,0 +1,223 @@
+"""Giọng nói tiếng Việt offline: Piper (tự nhiên) -> espeak-ng (dự phòng) -> chỉ ghi log.
+
+- Hàng đợi ưu tiên: cảnh báo nguy hiểm (priority 0) cắt ngang câu đang đọc.
+- Câu quá hạn (ttl) bị bỏ – không đọc "rẽ trái" khi đã qua ngã rẽ.
+- Bộ đệm WAV theo nội dung câu: câu cố định chỉ tổng hợp một lần.
+"""
+from __future__ import annotations
+
+import hashlib
+import itertools
+import logging
+import math
+import queue
+import shutil
+import struct
+import subprocess
+import threading
+import time
+import wave
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import resolve_path
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(order=True)
+class Utterance:
+    priority: int
+    seq: int
+    text: str = field(compare=False)
+    expires: float = field(compare=False, default=0.0)
+    beep: bool = field(compare=False, default=False)
+
+
+class NullEngine:
+    name = "none"
+
+    def render(self, text: str, path: Path) -> bool:
+        return False
+
+
+class PiperEngine:
+    name = "piper"
+
+    def __init__(self, model_path: Path, length_scale=1.0, volume=1.0):
+        from piper import PiperVoice
+        from piper.config import SynthesisConfig
+
+        self.voice = PiperVoice.load(str(model_path))
+        self.syn = SynthesisConfig(length_scale=length_scale, volume=volume)
+        self._lock = threading.Lock()
+
+    def render(self, text: str, path: Path) -> bool:
+        tmp = path.with_suffix(".tmp")
+        with self._lock, wave.open(str(tmp), "wb") as wf:
+            self.voice.synthesize_wav(text, wf, syn_config=self.syn)
+        tmp.replace(path)
+        return True
+
+
+class EspeakEngine:
+    name = "espeak"
+
+    def __init__(self, voice="vi", speed=150):
+        self.exe = shutil.which("espeak-ng") or shutil.which("espeak")
+        if not self.exe:
+            raise RuntimeError("Không có espeak-ng")
+        self.voice, self.speed = voice, speed
+
+    def render(self, text: str, path: Path) -> bool:
+        subprocess.run([self.exe, "-v", self.voice, "-s", str(self.speed), "-w", str(path), text],
+                       check=True, timeout=15, capture_output=True)
+        return True
+
+
+def make_engine(vcfg: dict):
+    kind = vcfg.get("engine", "auto")
+    errors = []
+    if kind in ("auto", "piper"):
+        mp = resolve_path(vcfg.get("piper_model"))
+        try:
+            if not mp or not mp.exists():
+                raise FileNotFoundError(f"chưa có giọng Piper {mp}")
+            return PiperEngine(mp, vcfg.get("length_scale", 1.0), vcfg.get("volume", 1.0))
+        except Exception as e:
+            errors.append(f"piper: {e}")
+    if kind in ("auto", "espeak"):
+        try:
+            return EspeakEngine(vcfg.get("espeak_voice", "vi"), vcfg.get("espeak_speed", 150))
+        except Exception as e:
+            errors.append(f"espeak: {e}")
+    if errors:
+        log.warning("Không có bộ đọc giọng nói (%s) – chỉ hiển thị chữ", "; ".join(errors))
+    return NullEngine()
+
+
+def write_beep(path: Path, freq=1000.0, dur=0.12, gap=0.06, repeats=2, rate=22050):
+    frames = bytearray()
+    for r in range(repeats):
+        for i in range(int(rate * dur)):
+            env = min(1.0, i / 200.0, (rate * dur - i) / 200.0)
+            frames += struct.pack("<h", int(16000 * env * math.sin(2 * math.pi * freq * i / rate)))
+        if r < repeats - 1:
+            frames += b"\x00\x00" * int(rate * gap)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(bytes(frames))
+
+
+class Speaker(threading.Thread):
+    def __init__(self, vcfg: dict):
+        super().__init__(name="speaker", daemon=True)
+        self.cfg = vcfg
+        self.engine = make_engine(vcfg)
+        self.player = list(vcfg.get("player") or ["aplay", "-q"])
+        self.can_play = shutil.which(self.player[0]) is not None
+        if not self.can_play and not isinstance(self.engine, NullEngine):
+            log.warning("Không tìm thấy trình phát âm thanh '%s'", self.player[0])
+        self.cache = resolve_path(vcfg.get("cache_dir", "cache/tts"))
+        self.cache.mkdir(parents=True, exist_ok=True)
+        self.beep_path = self.cache / "_beep.wav"
+        if not self.beep_path.exists():
+            write_beep(self.beep_path)
+        self.q: queue.PriorityQueue[Utterance] = queue.PriorityQueue()
+        self._seq = itertools.count()
+        self._proc: subprocess.Popen | None = None
+        self._playing_prio: int | None = None
+        self._plock = threading.Lock()
+        self._running = True
+        self.history: list[tuple[float, str]] = []
+
+    @property
+    def engine_name(self) -> str:
+        return self.engine.name
+
+    def say(self, text: str, priority: int = 5, ttl: float = 5.0, beep: bool = False) -> None:
+        if not text:
+            return
+        self.q.put(Utterance(priority, next(self._seq), text, time.monotonic() + ttl, beep))
+        with self._plock:
+            if priority == 0 and self._proc and self._playing_prio not in (None, 0):
+                self._kill()
+
+    def prewarm(self, texts) -> None:
+        def work():
+            for t in texts:
+                try:
+                    self._render(t)
+                except Exception as e:
+                    log.debug("prewarm lỗi %s: %s", t, e)
+        threading.Thread(target=work, name="tts-prewarm", daemon=True).start()
+
+    def _path_for(self, text: str) -> Path:
+        h = hashlib.sha1(f"{self.engine.name}|{text}".encode("utf-8")).hexdigest()[:16]
+        return self.cache / f"{h}.wav"
+
+    def _render(self, text: str) -> Path | None:
+        p = self._path_for(text)
+        if p.exists() and p.stat().st_size > 44:
+            return p
+        if self.engine.render(text, p):
+            return p
+        return None
+
+    def _kill(self):
+        try:
+            self._proc.terminate()
+        except Exception:
+            pass
+
+    def _play(self, path: Path, prio: int):
+        if not self.can_play:
+            return
+        with self._plock:
+            self._proc = subprocess.Popen(self.player + [str(path)], stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
+            self._playing_prio = prio
+        try:
+            self._proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self._kill()
+        finally:
+            with self._plock:
+                self._proc, self._playing_prio = None, None
+
+    def run(self):
+        while self._running:
+            try:
+                u = self.q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if time.monotonic() > u.expires:
+                continue
+            log.info("🔊 %s", u.text)
+            self.history.append((time.time(), u.text))
+            self.history = self.history[-50:]
+            try:
+                wav = self._render(u.text)
+            except Exception as e:
+                log.warning("TTS lỗi: %s", e)
+                wav = None
+            # trong lúc tổng hợp có cảnh báo gấp hơn -> nhường
+            try:
+                head = self.q.queue[0] if self.q.queue else None
+            except IndexError:
+                head = None
+            if head is not None and head.priority < u.priority and time.monotonic() < u.expires:
+                self.q.put(u)
+                continue
+            if u.beep and self.cfg.get("beep", True):
+                self._play(self.beep_path, u.priority)
+            if wav:
+                self._play(wav, u.priority)
+
+    def stop(self):
+        self._running = False
+        with self._plock:
+            if self._proc:
+                self._kill()

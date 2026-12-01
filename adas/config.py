@@ -1,0 +1,183 @@
+"""Nạp cấu hình YAML, trộn với giá trị mặc định.
+
+Toàn bộ tham số nằm trong config.yaml; file này chỉ giữ giá trị mặc định
+để chương trình vẫn chạy được khi config.yaml thiếu khoá.
+"""
+from __future__ import annotations
+
+import copy
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+
+DEFAULTS: dict[str, Any] = {
+    "camera": {
+        "source": "auto",          # auto | picamera2 | rpicam | usb | <đường dẫn video>
+        "device": 0,               # chỉ số webcam USB
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "hflip": False,
+        "vflip": False,
+        "hfov_deg": 66.0,          # Camera Module 3 thường: 66 / wide: 102
+        "vfov_deg": 41.0,          # Camera Module 3 thường: 41 / wide: 67
+        "file_realtime": True,     # video file: phát theo thời gian thực (giống camera)
+        "loop_file": True,
+    },
+    "models": {
+        "objects": {
+            "path": "models/yolo26n_ncnn_model",
+            "imgsz": 416,
+            "conf": 0.35,
+            "iou": 0.5,
+        },
+        "signs": {
+            "enabled": True,
+            "path": "models/signs_ncnn_model",
+            "imgsz": 640,
+            "conf": 0.5,
+            "iou": 0.5,
+            "every_n_frames": 2,
+            "roi": [0.35, 0.0, 1.0, 0.75],   # x1,y1,x2,y2 (tỉ lệ khung hình) - nửa phải/phía trên
+            "confirm_hits": 3,
+            "confirm_window": 5,
+            "hold_s": 6.0,
+            "repeat_s": 30.0,
+            "speak_unknown": False,
+            "catalog": "data/signs_vi.yaml",
+        },
+    },
+    "risk": {
+        "ego_zone": [[0.15, 1.0], [0.44, 0.55], [0.56, 0.55], [0.85, 1.0]],
+        "in_path_overlap": 0.3,
+        "ttc_warn_s": 3.0,
+        "ttc_danger_s": 1.6,
+        "min_warn_dist_m": 12.0,
+        "min_danger_dist_m": 5.0,
+        "headway_s": 2.0,
+        "side_caution_m": 8.0,
+        "min_active_speed_kmh": 5.0,
+        "distance_scale": 1.0,
+        "min_box_px": 12,
+        "groups": {
+            "person": "pedestrian",
+            "bicycle": "two_wheeler",
+            "motorcycle": "two_wheeler",
+            "car": "vehicle",
+            "bus": "vehicle",
+            "truck": "vehicle",
+            "train": "vehicle",
+            "dog": "animal", "cat": "animal", "horse": "animal", "sheep": "animal",
+            "cow": "animal", "elephant": "animal", "bear": "animal", "zebra": "animal",
+            "giraffe": "animal",
+        },
+        "real_height_m": {
+            "person": 1.65, "bicycle": 1.05, "motorcycle": 1.15, "car": 1.5, "bus": 3.2,
+            "truck": 3.0, "train": 3.8, "dog": 0.6, "cat": 0.3, "horse": 1.6, "sheep": 0.9,
+            "cow": 1.4, "elephant": 2.8, "bear": 1.2, "zebra": 1.4, "giraffe": 4.5,
+        },
+        "real_width_m": {"car": 1.8, "bus": 2.5, "truck": 2.5, "train": 3.0},
+    },
+    "traffic_light": {
+        "enabled": True,
+        "min_height_frac": 0.025,
+        "center_band": [0.15, 0.85],
+        "confirm_frames": 3,
+    },
+    "gps": {
+        "source": "serial",         # serial | sim | none
+        "port": "/dev/ttyAMA0",
+        "baud": 9600,
+        "sim_start": [10.77985, 106.69900],
+        "sim_speed_kmh": 35.0,
+        "sim_noise_m": 0.0,
+    },
+    "navigation": {
+        "routes_api_key": "",       # hoặc biến môi trường GOOGLE_ROUTES_API_KEY
+        "maps_js_key": "",          # hoặc biến môi trường GOOGLE_MAPS_JS_KEY
+        "map_id": "DEMO_MAP_ID",
+        "travel_mode": "DRIVE",     # DRIVE | TWO_WHEELER
+        "routing_preference": "TRAFFIC_AWARE",
+        "language": "vi",
+        "region": "vn",
+        "announce_m": [800, 300, 100],
+        "now_m": 30,
+        "arrive_m": 25,
+        "offroute_m": 45,
+        "offroute_fixes": 3,
+        "reroute_cooldown_s": 20,
+        "demo_route": "data/demo_route.json",
+        "favorites": [],
+    },
+    "voice": {
+        "engine": "auto",           # auto | piper | espeak | none
+        "piper_model": "models/voices/vi_VN-vais1000-medium.onnx",
+        "length_scale": 1.0,
+        "volume": 1.0,
+        "espeak_voice": "vi",
+        "espeak_speed": 150,
+        "player": ["aplay", "-q"],
+        "cache_dir": "cache/tts",
+        "beep": True,
+    },
+    "alerts": {
+        "danger_cooldown_s": 3.0,
+        "warn_cooldown_s": 7.0,
+        "overspeed_tolerance_kmh": 3.0,
+        "overspeed_cooldown_s": 15.0,
+        "red_light_cooldown_s": 12.0,
+        "red_light_min_speed_kmh": 10.0,
+    },
+    "web": {
+        "enabled": True,
+        "host": "0.0.0.0",
+        "port": 8000,
+        "stream_width": 960,
+        "stream_fps": 15,
+        "jpeg_quality": 70,
+        "ws_hz": 5,
+    },
+}
+
+
+def deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (override or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            # "groups"/"real_height_m"... cho phép người dùng ghi đè cả bảng
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def resolve_path(p: str | os.PathLike | None) -> Path | None:
+    """Đường dẫn tương đối được tính từ thư mục gốc dự án."""
+    if p is None or p == "":
+        return None
+    p = Path(os.path.expanduser(str(p)))
+    return p if p.is_absolute() else (ROOT / p)
+
+
+def load_config(path: str | os.PathLike | None = None) -> dict:
+    cfg_path = resolve_path(path or "config.yaml")
+    user: dict = {}
+    if cfg_path and cfg_path.exists():
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            user = yaml.safe_load(f) or {}
+    cfg = deep_merge(DEFAULTS, user)
+
+    nav = cfg["navigation"]
+    nav["routes_api_key"] = os.environ.get("GOOGLE_ROUTES_API_KEY", nav.get("routes_api_key") or "")
+    nav["maps_js_key"] = os.environ.get("GOOGLE_MAPS_JS_KEY", nav.get("maps_js_key") or "")
+    # Một key dùng chung cho cả hai nếu chỉ khai báo một
+    if not nav["maps_js_key"]:
+        nav["maps_js_key"] = nav["routes_api_key"]
+    if not nav["routes_api_key"]:
+        nav["routes_api_key"] = nav["maps_js_key"]
+    cfg["_config_path"] = str(cfg_path) if cfg_path else None
+    return cfg

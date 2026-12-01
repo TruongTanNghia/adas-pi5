@@ -1,0 +1,125 @@
+# Bảng ý nghĩa biển báo – theo QCVN 41:2019/BGTVT
+# ------------------------------------------------------------------
+# Khoá = mã biển. Khi model biển báo trả về tên lớp, chương trình chuẩn hoá
+# (bỏ dấu, bỏ . - _ khoảng trắng) rồi tra:
+#   1) khớp đúng mã hoặc bí danh (aliases)
+#   2) khớp tiền tố mã dài nhất: "P.127-50" -> P.127 (và đọc số 50 làm tốc độ)
+#   3) luật từ khoá (keywords) cho tên lớp tiếng Anh/tiếng Việt
+# type: prohibitory (cấm) | warning (nguy hiểm) | mandatory (hiệu lệnh)
+#       info (chỉ dẫn) | speed_limit | end_limit
+# speak: câu đọc (bỏ trống -> tự sinh "Biển ...", "Chú ý, ...")
+# Sau khi train model riêng, chạy training/train_signs.py sẽ in ra các lớp
+# chưa có trong bảng này để anh bổ sung.
+
+signs:
+  # ---------------- Biển cấm ----------------
+  P.101:   {name: "Đường cấm", type: prohibitory}
+  P.102:   {name: "Cấm đi ngược chiều", type: prohibitory}
+  P.103a:  {name: "Cấm xe ô tô", type: prohibitory}
+  P.103b:  {name: "Cấm xe ô tô rẽ phải", type: prohibitory}
+  P.103c:  {name: "Cấm xe ô tô rẽ trái", type: prohibitory}
+  P.104:   {name: "Cấm xe mô tô", type: prohibitory}
+  P.105:   {name: "Cấm xe ô tô và xe mô tô", type: prohibitory}
+  P.106a:  {name: "Cấm xe ô tô tải", type: prohibitory}
+  P.106b:  {name: "Cấm xe tải theo khối lượng", type: prohibitory}
+  P.107:   {name: "Cấm xe ô tô khách và xe ô tô tải", type: prohibitory}
+  P.107a:  {name: "Cấm xe ô tô khách", type: prohibitory}
+  P.112:   {name: "Cấm người đi bộ", type: prohibitory}
+  P.115:   {name: "Hạn chế trọng tải toàn bộ xe", type: prohibitory}
+  P.117:   {name: "Hạn chế chiều cao", type: prohibitory}
+  P.123:   {name: "Cấm rẽ", type: prohibitory}
+  P.123a:  {name: "Cấm rẽ trái", type: prohibitory}
+  P.123b:  {name: "Cấm rẽ phải", type: prohibitory}
+  P.124:   {name: "Cấm quay đầu xe", type: prohibitory}
+  P.124a:  {name: "Cấm quay đầu xe", type: prohibitory}
+  P.124b:  {name: "Cấm xe ô tô quay đầu", type: prohibitory}
+  P.124c:  {name: "Cấm rẽ trái và quay đầu xe", type: prohibitory}
+  P.125:   {name: "Cấm vượt", type: prohibitory}
+  P.127:   {name: "Tốc độ tối đa cho phép", type: speed_limit}
+  P.128:   {name: "Cấm sử dụng còi", type: prohibitory}
+  P.130:   {name: "Cấm dừng xe và đỗ xe", type: prohibitory}
+  P.131a:  {name: "Cấm đỗ xe", type: prohibitory}
+  P.137:   {name: "Cấm rẽ trái và rẽ phải", type: prohibitory}
+  DP.127:  {name: "Hết tốc độ tối đa cho phép", type: end_limit, speak: "Hết hạn chế tốc độ"}
+  DP.135:  {name: "Hết tất cả các lệnh cấm", type: end_limit}
+  GEN-P:   {name: "Biển cấm", type: prohibitory, speak: "Chú ý biển cấm"}
+
+  # ---------------- Biển hiệu lệnh ----------------
+  R.122:   {name: "Dừng lại", type: mandatory, speak: "Biển dừng lại"}
+  R.301:   {name: "Hướng đi phải theo", type: mandatory}
+  R.302:   {name: "Hướng phải đi vòng chướng ngại vật", type: mandatory}
+  R.303:   {name: "Nơi giao nhau chạy theo vòng xuyến", type: mandatory}
+  R.304:   {name: "Đường dành cho xe thô sơ", type: mandatory}
+  R.305:   {name: "Đường dành cho người đi bộ", type: mandatory}
+  R.306:   {name: "Tốc độ tối thiểu cho phép", type: mandatory}
+  R.420:   {name: "Bắt đầu khu đông dân cư", type: info, speak: "Bắt đầu khu đông dân cư"}
+  R.421:   {name: "Hết khu đông dân cư", type: info, speak: "Hết khu đông dân cư"}
+  GEN-R:   {name: "Biển hiệu lệnh", type: mandatory, speak: "Chú ý biển hiệu lệnh"}
+
+  # ---------------- Biển nguy hiểm và cảnh báo ----------------
+  W.201a:  {name: "Chỗ ngoặt nguy hiểm vòng bên trái", type: warning}
+  W.201b:  {name: "Chỗ ngoặt nguy hiểm vòng bên phải", type: warning}
+  W.202:   {name: "Nhiều chỗ ngoặt nguy hiểm liên tiếp", type: warning}
+  W.203:   {name: "Đường bị thu hẹp", type: warning}
+  W.205:   {name: "Đường giao nhau", type: warning}
+  W.207:   {name: "Giao nhau với đường không ưu tiên", type: warning}
+  W.208:   {name: "Giao nhau với đường ưu tiên", type: warning}
+  W.209:   {name: "Giao nhau có tín hiệu đèn", type: warning}
+  W.210:   {name: "Giao nhau với đường sắt có rào chắn", type: warning}
+  W.211a:  {name: "Giao nhau với đường sắt không có rào chắn", type: warning}
+  W.219:   {name: "Dốc xuống nguy hiểm", type: warning}
+  W.220:   {name: "Dốc lên nguy hiểm", type: warning}
+  W.221a:  {name: "Đường không bằng phẳng", type: warning}
+  W.221b:  {name: "Đường có gồ giảm tốc", type: warning}
+  W.224:   {name: "Đường người đi bộ cắt ngang", type: warning}
+  W.225:   {name: "Trẻ em", type: warning, speak: "Chú ý, khu vực có trẻ em"}
+  W.227:   {name: "Công trường", type: warning}
+  W.233:   {name: "Nguy hiểm khác", type: warning}
+  W.245a:  {name: "Đi chậm", type: warning, speak: "Chú ý, đi chậm"}
+  GEN-W:   {name: "Biển cảnh báo nguy hiểm", type: warning, speak: "Chú ý biển cảnh báo nguy hiểm"}
+
+  # ---------------- Biển chỉ dẫn ----------------
+  I.407a:  {name: "Đường một chiều", type: info}
+  I.409:   {name: "Chỗ quay xe", type: info}
+  I.423b:  {name: "Đường người đi bộ sang ngang", type: info}
+
+# Tên lớp cụ thể của một số bộ dữ liệu phổ biến -> mã biển
+aliases:
+  "stop sign": R.122                    # lớp COCO (dùng khi chưa có model biển báo riêng)
+  "no entry": P.102
+  "no parking / waiting": P.130         # Zalo AI 2020
+  "no turning": P.123
+  "max speed": P.127
+  "other prohibition signs": GEN-P
+  "warning": GEN-W
+  "mandatory": GEN-R
+  "cam nguoc chieu": P.102
+  "cam dung va do": P.130
+  "cam re": P.123
+  "gioi han toc do": P.127
+  "cam con lai": GEN-P
+  "nguy hiem": GEN-W
+  "hieu lenh": GEN-R
+
+# Luật từ khoá (tên lớp đã bỏ dấu, chữ thường). Thứ tự quan trọng: cụ thể trước, chung sau.
+keywords:
+  - {match: ["going opposite", "no entry", "nguoc chieu"], code: P.102}
+  - {match: ["no stopping", "cam dung"], code: P.130}
+  - {match: ["no parking", "no waiting", "cam do"], code: P.131a}
+  - {match: ["u turn", "uturn", "u turncar", "quay dau"], code: P.124}
+  - {match: ["no left", "cam re trai"], code: P.123a}
+  - {match: ["no right", "cam re phai"], code: P.123b}
+  - {match: ["no overtaking", "cam vuot"], code: P.125}
+  - {match: ["no horn", "cam coi"], code: P.128}
+  - {match: ["speed", "toc do", "speed limit", "max speed"], code: P.127}
+  - {match: ["stop", "dung lai"], code: R.122}
+  - {match: ["roundabout", "vong xuyen"], code: R.303}
+  - {match: ["go right", "go left", "go straight", "huong di"], code: R.301}
+  - {match: ["pedestrian", "crosswalk", "nguoi di bo"], code: W.224}
+  - {match: ["children", "school", "tre em"], code: W.225}
+  - {match: ["intersection", "giao nhau"], code: W.205}
+  - {match: ["slow", "di cham"], code: W.245a}
+  - {match: ["construction", "road work", "cong truong"], code: W.227}
+  - {match: ["danger", "warning", "nguy hiem"], code: GEN-W}
+  - {match: ["mandatory", "hieu lenh"], code: GEN-R}
+  - {match: ["prohibitory", "prohibition", "cam"], code: GEN-P}

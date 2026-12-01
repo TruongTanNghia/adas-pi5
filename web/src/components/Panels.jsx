@@ -1,0 +1,209 @@
+import { useEffect, useState } from "react";
+import { fmtDist, fmtEta, postJSON } from "../api.js";
+import { ManeuverIcon, SignIcon } from "./Icons.jsx";
+
+const LEVEL_CLASS = ["", "caution", "warn", "danger"];
+
+/** Video MJPEG + băng cảnh báo phủ lên trên. */
+export function VideoPanel({ vision, connected }) {
+  const [key, setKey] = useState(0);
+  useEffect(() => {
+    if (connected) setKey((k) => k + 1); // kết nối lại sau khi server khởi động lại
+  }, [connected]);
+  const level = vision?.level || 0;
+  const top = vision?.hazards?.[0];
+  let banner = null;
+  if (level >= 2 && top) {
+    const dist = top.dist != null ? `${Math.round(top.dist)} m` : "";
+    const ttc = top.ttc != null && top.ttc < 10 ? ` · ${top.ttc.toFixed(1)} s` : "";
+    banner = (
+      <div className={`banner ${LEVEL_CLASS[level]}`}>
+        <span className="banner-icon">{level >= 3 ? "⛔" : "⚠️"}</span>
+        <span>
+          {level >= 3 ? "NGUY HIỂM – PHANH!" : "Chú ý phía trước"}
+          <small>
+            {top.label_vi} {dist}
+            {ttc}
+          </small>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className={`video-panel lvl-${level}`}>
+      <img key={key} src={`/stream.mjpg?k=${key}`} alt="camera" onError={() => setTimeout(() => setKey((k) => k + 1), 2000)} />
+      {banner}
+      {!connected && <div className="offline">Mất kết nối tới thiết bị…</div>}
+    </div>
+  );
+}
+
+export function NavCard({ nav, onOpenSearch }) {
+  if (!nav || nav.status === "idle" || nav.status === "error") {
+    return (
+      <button className="nav-card idle" onClick={onOpenSearch}>
+        <span className="nav-idle-icon">🔍</span>
+        <span>
+          <b>Tìm đường</b>
+          <small>{nav?.status === "error" ? nav.message : "Chạm để nhập điểm đến"}</small>
+        </span>
+      </button>
+    );
+  }
+  if (nav.status === "routing") {
+    return <div className="nav-card"><div className="nav-text"><b>Đang tìm đường…</b></div></div>;
+  }
+  return (
+    <div className={`nav-card ${nav.status}`} onClick={onOpenSearch}>
+      <div className="nav-arrow"><ManeuverIcon maneuver={nav.maneuver} size={72} /></div>
+      <div className="nav-text">
+        <div className="nav-dist">{nav.status === "arrived" ? "Đã đến" : fmtDist(nav.dist_to_maneuver)}</div>
+        <div className="nav-instr">{nav.instruction || "Đi theo lộ trình"}</div>
+        <div className="nav-meta">
+          {nav.status === "rerouting" ? "Đang tính lại đường…" : `Còn ${fmtDist(nav.remaining_m)} · ${fmtEta(nav.eta_s)}`}
+          {nav.is_demo && <span className="tag">DEMO</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SpeedCluster({ gps, limit, overspeed }) {
+  const v = gps?.valid ? Math.round(gps.speed_kmh) : null;
+  return (
+    <div className={`speed-cluster ${overspeed ? "over" : ""}`}>
+      <div className="speed">
+        <span className="speed-num">{v ?? "–"}</span>
+        <span className="speed-unit">km/h</span>
+      </div>
+      <div className={`limit ${limit ? "" : "none"}`} title="Tốc độ tối đa">
+        {limit ?? "–"}
+      </div>
+    </div>
+  );
+}
+
+export function TrafficLight({ state }) {
+  return (
+    <div className="tlight" title="Đèn tín hiệu phía trước">
+      {["red", "yellow", "green"].map((c) => (
+        <i key={c} className={`${c} ${state === c ? "on" : ""}`} />
+      ))}
+    </div>
+  );
+}
+
+export function SignStrip({ signs: all, signModel }) {
+  // biển tốc độ đã hiện ở vòng tròn giới hạn -> không lặp lại
+  const signs = (all || []).filter((s) => !(s.type === "speed_limit" && s.value));
+  if (!signs.length) {
+    return <div className="sign-strip empty">{signModel ? "Chưa thấy biển báo" : "Chưa có model biển báo VN – đang dùng STOP (COCO)"}</div>;
+  }
+  return (
+    <div className="sign-strip">
+      {signs.slice(0, 4).map((s) => (
+        <div className="sign" key={s.code + (s.value || "")} title={s.name}>
+          <SignIcon sign={s} size={46} />
+          <span>{s.name}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AlertLog({ alerts }) {
+  return (
+    <ul className="alert-log">
+      {(alerts || []).slice(0, 4).map((a, i) => (
+        <li key={a.ts + i} className={a.level}>
+          <time>{new Date(a.ts * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
+          {a.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function StatusBar({ state, connected }) {
+  const v = state?.vision || {};
+  const s = state?.system || {};
+  const g = state?.gps || {};
+  const hot = s.cpu_temp && s.cpu_temp >= 75;
+  return (
+    <div className="status-bar">
+      <span className={connected ? "ok" : "bad"}>● {connected ? "Online" : "Offline"}</span>
+      <span>{v.fps ?? 0} FPS</span>
+      {v.infer_ms && Object.entries(v.infer_ms).map(([k, ms]) => <span key={k}>{k} {Math.round(ms)}ms</span>)}
+      <span className={hot ? "bad" : ""}>CPU {s.cpu_temp ?? "–"}°C</span>
+      <span className={g.valid ? "ok" : "bad"}>GPS {g.source} {g.valid ? `${g.sats || 0} vệ tinh` : "chưa fix"}</span>
+      <span>🎥 {s.camera}</span>
+      <span>🔊 {s.voice}</span>
+    </div>
+  );
+}
+
+/** Ngăn kéo tìm đường: nhập địa chỉ, điểm yêu thích, tuyến demo, giả lập tốc độ. */
+export function SearchDrawer({ open, onClose, config, nav, gps }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [simSpeed, setSimSpeed] = useState(35);
+
+  const go = async (destination, label) => {
+    if (!destination) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await postJSON("/api/route", { destination, label });
+      onClose();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = async () => {
+    await postJSON("/api/route", undefined, "DELETE").catch(() => {});
+    onClose();
+  };
+  const setSim = (v) => {
+    setSimSpeed(v);
+    postJSON("/api/sim", { speed_kmh: v }).catch(() => {});
+  };
+  if (!open) return null;
+  const navigating = nav && ["navigating", "rerouting", "arrived"].includes(nav.status);
+  return (
+    <div className="drawer-backdrop" onClick={onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-head">
+          <b>Chỉ đường</b>
+          <button className="icon-btn" onClick={onClose}>✕</button>
+        </div>
+        <form className="search-row" onSubmit={(e) => { e.preventDefault(); go(text.trim()); }}>
+          <input autoFocus value={text} onChange={(e) => setText(e.target.value)}
+            placeholder={config?.has_routes_key ? "Nhập địa chỉ, ví dụ: 12 Lê Lợi, Quận 1" : "Chưa có Routes API key – chỉ chạy được tuyến demo"}
+            disabled={busy} />
+          <button className="btn primary" disabled={busy || !text.trim()}>{busy ? "…" : "Đi"}</button>
+        </form>
+        {err && <div className="err">{err}</div>}
+        <div className="chips">
+          {(config?.favorites || []).map((f) => (
+            <button key={f.label} className="chip" disabled={busy} onClick={() => go(f.destination, f.label)}>⭐ {f.label}</button>
+          ))}
+          <button className="chip" disabled={busy} onClick={() => go("demo")}>🧪 Tuyến demo</button>
+          {navigating && <button className="chip danger" onClick={cancel}>✖ Huỷ dẫn đường</button>}
+        </div>
+        {config?.gps_source === "sim" && (
+          <div className="sim">
+            <label>GPS giả lập – tốc độ: <b>{simSpeed} km/h</b></label>
+            <input type="range" min="0" max="100" step="5" value={simSpeed} onChange={(e) => setSim(Number(e.target.value))} />
+          </div>
+        )}
+        <div className="drawer-foot">
+          <button className="chip" onClick={() => postJSON("/api/voice/test", {})}>🔊 Thử loa</button>
+          <span className="muted">{gps?.valid ? `Vị trí: ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` : "Chưa có vị trí GPS"}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
