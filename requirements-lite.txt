@@ -1,5 +1,6 @@
 # Bản gọn cho Raspberry Pi OS 32-bit (PyTorch / onnxruntime không có bản 32-bit):
-# GPS + CSDL điểm cảnh báo + giới hạn tốc độ + giọng espeak-ng + giao diện web. Không có AI đọc biển từ camera.
+# GPS + CSDL điểm cảnh báo + giới hạn tốc độ + giọng espeak-ng + giao diện web. AI: install.sh cài thêm `ncnn`
+# (có bản ARM 32-bit) để chạy thẳng model *_ncnn_model – adas/detector.py: NcnnDetector.
 # numpy, pyyaml lấy từ apt (python3-numpy, python3-yaml) qua venv --system-site-packages – install.sh tự cài.
 fastapi>=0.110
 uvicorn>=0.29

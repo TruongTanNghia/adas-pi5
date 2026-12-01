@@ -11,7 +11,7 @@ import time
 import cv2
 
 from .alerts import AlertManager
-from .detector import YoloDetector, resolve_model_path
+from .detector import make_detector, resolve_model_path
 from .hud import draw_hud
 from .risk import RiskAssessor
 from .signs import SignCatalog, SignTracker
@@ -79,8 +79,8 @@ class VisionPipeline(threading.Thread):
 
     def _detector(self, mcfg: dict):
         try:
-            return YoloDetector(mcfg["path"], mcfg["imgsz"], mcfg["conf"], mcfg.get("iou", 0.5))
-        except ImportError as e:      # thiếu ultralytics/torch (Pi OS 32-bit, bản cài gọn)
+            return make_detector(mcfg["path"], mcfg["imgsz"], mcfg["conf"], mcfg.get("iou", 0.5))
+        except ImportError as e:      # thiếu cả ultralytics lẫn ncnn
             self.ai_error = f"thiếu thư viện {e.name or e}"
         except Exception as e:
             self.ai_error = str(e)

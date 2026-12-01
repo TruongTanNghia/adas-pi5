@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from adas.config import load_config  # noqa: E402
-from adas.detector import YoloDetector, resolve_model_path  # noqa: E402
+from adas.detector import make_detector, resolve_model_path  # noqa: E402
 
 
 def bench(name, det, img, n):
@@ -40,13 +40,13 @@ def main():
     print(f"Máy: {cfg['_board']}")
     img = cv2.imread(a.image) if a.image else np.random.randint(0, 255, (720, 1280, 3), np.uint8)
     o = cfg["models"]["objects"]
-    bench("objects", YoloDetector(o["path"], o["imgsz"], o["conf"]), img, a.n)
+    bench("objects", make_detector(o["path"], o["imgsz"], o["conf"]), img, a.n)
     s = cfg["models"]["signs"]
     if resolve_model_path(s["path"]):
         H, W = img.shape[:2]
         x1, y1, x2, y2 = s["roi"]
         crop = img[int(y1 * H):int(y2 * H), int(x1 * W):int(x2 * W)]
-        bench("signs", YoloDetector(s["path"], s["imgsz"], s["conf"]), crop, a.n)
+        bench("signs", make_detector(s["path"], s["imgsz"], s["conf"]), crop, a.n)
     try:
         print("Nhiệt độ CPU:", int(open("/sys/class/thermal/thermal_zone0/temp").read()) / 1000, "°C")
     except OSError:

@@ -13,8 +13,8 @@ LITE=0
 if [[ "$(getconf LONG_BIT 2>/dev/null)" == "32" ]]; then
   LITE=1
   warn "Hệ điều hành 32-bit ($(dpkg --print-architecture 2>/dev/null || uname -m)): PyTorch/Ultralytics không có bản 32-bit."
-  warn "-> Cài BẢN GỌN: GPS + giới hạn tốc độ + cảnh báo camera phạt nguội + giọng espeak + giao diện web."
-  warn "   Đọc biển báo bằng camera (AI) và giọng Piper cần Raspberry Pi OS 64-bit."
+  warn "-> Cài BẢN GỌN: GPS + cảnh báo tốc độ/camera phạt nguội + camera + AI (chạy model NCNN bằng ncnn,"
+  warn "   không cần PyTorch) + giọng espeak + giao diện web. Giọng Piper cần Raspberry Pi OS 64-bit."
 elif [[ "$(uname -m)" != "aarch64" ]]; then
   warn "Không phải ARM64 – script viết cho Raspberry Pi OS 64-bit."
 fi
@@ -41,6 +41,12 @@ if [[ $LITE == 1 ]]; then
     exit 1
   fi
   echo "Python OK (bản gọn 32-bit)"
+  # AI nhận diện trên 32-bit: thư viện ncnn có bản ARM 32-bit, chạy thẳng model *_ncnn_model (không PyTorch)
+  if pip install ncnn && python -c "import ncnn"; then
+    echo "ncnn OK – camera có nhận diện (đèn tín hiệu, biển STOP, người/xe khi bật risk.enabled)"
+  else
+    warn "Không cài được ncnn – camera chỉ hiện video, không nhận diện"
+  fi
 else
 # PyTorch (ultralytics cần): bản trên PyPI kéo theo vài GB thư viện CUDA (nvidia-*) – vô dụng trên Pi, làm đầy
 # thẻ nhớ / cài hỏng giữa chừng (=> thiếu cả cv2, ultralytics). Luôn cài bản CPU từ kho của PyTorch.
@@ -68,7 +74,7 @@ python -c "import picamera2" 2>/dev/null && echo "picamera2 OK" || warn "venv kh
 
 step "3/6 Model nhận diện người/xe/động vật (YOLO26n – NCNN)"
 if [[ $LITE == 1 ]]; then
-  echo "Bỏ qua (bản gọn 32-bit không chạy AI camera)"
+  echo "Dùng model NCNN có sẵn trong repo (models/yolo26n_320_ncnn_model) – không cần xuất lại"
 elif [[ -f models/yolo26n_ncnn_model/model.ncnn.param ]]; then
   echo "Đã có models/yolo26n_ncnn_model"
 else

@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from adas.camera import open_source  # noqa: E402
 from adas.config import load_config  # noqa: E402
-from adas.detector import YoloDetector  # noqa: E402
+from adas.detector import make_detector  # noqa: E402
 from adas.risk import estimate_distance, focal_px  # noqa: E402
 from adas.sensor import fov_of  # noqa: E402
 
@@ -40,7 +40,7 @@ def main():
         src.release()
     H, W = img.shape[:2]
     o = cfg["models"]["objects"]
-    det = YoloDetector(o["path"], o["imgsz"], 0.4)
+    det = make_detector(o["path"], o["imgsz"], 0.4)
     people = [d for d in det(img) if d.label == "person"]
     if not people:
         print("Không thấy người trong ảnh")
