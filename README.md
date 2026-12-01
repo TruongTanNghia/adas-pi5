@@ -38,7 +38,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
 | --- | --- | --- |
 | Raspberry Pi | **Pi 5** (khuyên dùng) hoặc **Pi 4** 4–8 GB | Có tản nhiệt + quạt khi chạy AI liên tục. Pi 4: xem mục 1.2 |
 | GPS | u-blox NEO-M8N / NEO-6M (UART) hoặc GPS USB (VK-162) | **Bắt buộc** – mọi cảnh báo tốc độ/camera dựa trên GPS. Anten đặt gần kính |
-| Camera | Camera Module 3 (66°) hoặc Wide (102°) | **Tuỳ chọn** – để đọc biển thật và tự học. Webcam USB cũng được |
+| Camera | Camera Module 3 (66°), Wide (102°) hoặc Module 2 (imx219, 62°) | **Tuỳ chọn** – để đọc biển thật và tự học. Webcam USB cũng được |
 | Màn hình | 7" HDMI 1024×600 / Touch Display 2 | Giao diện tự co giãn 800×480 → 1920×1080, xem được trên điện thoại |
 | Loa | Loa USB, loa màn hình HDMI hoặc Bluetooth | **Pi 5 không có jack 3.5 mm** (Pi 4 có) |
 | Nguồn | DC-DC 12V → 5.1V cổng USB-C: **5A** cho Pi 5, **3A** cho Pi 4 | Nguồn yếu → Pi giảm xung |
@@ -71,7 +71,7 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
 | --- | --- | --- |
 | UART chân 8/10 | `/dev/ttyAMA0` là của **Bluetooth**; chân 8/10 chỉ có mini-UART (`/dev/ttyS0`) | `./install.sh --uart` thêm `enable_uart=1` + `dtoverlay=disable-bt` → GPS ở `/dev/serial0`; `gps.port: auto` tự chọn đúng. Bluetooth onboard bị tắt → dùng loa jack 3.5 mm / USB / HDMI |
 | CPU chậm hơn Pi 5 khoảng 2–3 lần | YOLO đèn giao thông ~90–130 ms/khung (ước tính) | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo chạy 1/3 khung; video lên web 800 px, 10 FPS |
-| Camera | Cáp CSI 15 chân chuẩn | Camera Module 3 dùng bình thường (`picamera2` / `rpicam`) |
+| Camera | Cáp CSI 15 chân chuẩn | Camera Module 2 / 3 dùng bình thường (`picamera2` / `rpicam`) |
 | Cảnh báo tốc độ, camera phạt nguội, CSDL | Gần như không tốn CPU | Không khác Pi 5 – chạy được cả khi không có camera (`--source none`) |
 
 ---
@@ -192,7 +192,7 @@ Cột CSV: `id,type,code,name,lat,lon,heading,value,source,confirmations,confide
 | Ngưỡng quá tốc độ | `alerts.overspeed.voice_kmh` (5), `beep_kmh` (10), `voice_cooldown_s` |
 | Chỉ tin biển tự học đã thấy ≥ 2 lần | `road_alerts.learn.min_confirmations_to_warn: 2` |
 | Vùng tìm biển trên ảnh | `models.signs.roi` – biển VN đặt lề phải → mặc định nửa phải/phía trên |
-| Góc nhìn camera | `camera.hfov_deg / vfov_deg` (Camera Module 3: 66/41) – dùng để ước lượng vị trí biển khi tự học |
+| Góc nhìn camera | `camera.hfov_deg / vfov_deg` = `auto`: tự tính theo cảm biến (Module 2 ≈ 62×37, Module 3: 66×41 ở khung 16:9) – dùng để ước lượng vị trí biển khi tự học. `camera.full_fov: true` buộc đọc toàn khung cảm biến (mặc định libcamera chọn chế độ cắt giữa ở 1280×720 → góc nhìn hẹp gần một nửa) |
 | Bật cảnh báo va chạm | `risk.enabled: true`, chỉnh `risk.ego_zone` cho khớp làn, `python tools/calibrate_distance.py --real 10` |
 
 ---
@@ -273,7 +273,9 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 | Giới hạn luôn là "Mặc định" | CSDL trống quanh khu vực → `tools/import_osm.py`, nhập file, hoặc train model biển báo để tự học |
 | Không báo điểm dù ở gần | Điểm có `heading` ngược chiều xe, hoặc lệch > 30° so với hướng đi; xe đứng yên thì hướng GPS chưa có |
 | `import_osm.py` báo 429/504 | Overpass công cộng đang bận – script tự thử lại; tỉnh lớn nên chia nhỏ bằng `--bbox` |
+| `ModuleNotFoundError: No module named 'cv2'` (hoặc `ultralytics`) | Bước cài gói Python chưa xong. Bản `torch` trên PyPI kéo theo vài GB thư viện CUDA (`nvidia-*`) vô dụng trên Pi → đầy thẻ / lỗi giữa chừng. `git pull` rồi chạy lại `./install.sh` (bản mới cài torch CPU). Làm tay: `source .venv/bin/activate && pip cache purge && pip uninstall -y torch torchvision && pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt` |
 | Log `picamera2: ...` rồi chuyển `rpicam` | Bình thường – camera vẫn chạy qua `rpicam-vid` |
+| `camera_test.py` báo "chế độ: mặc định libcamera" | Không đọc được danh sách chế độ cảm biến → góc nhìn có thể bị cắt hẹp; gửi kết quả `rpicam-hello --list-cameras` |
 | `gps_monitor` báo "không thấy GPS" | Kiểm tra TX GPS → chân 10, RX → chân 8, GND chung; đã chạy `./install.sh --uart` và reboot chưa (**Pi 4 bắt buộc**, vì `/dev/ttyAMA0` mặc định là Bluetooth) |
 | GPS mãi "chưa fix" (Hz > 0) | Module đã gửi dữ liệu nhưng chưa bắt vệ tinh: ra ngoài trời 1–3 phút, anten không bị che; `python tools/gps_monitor.py --raw` |
 | Cột Hz chỉ ≈ 1 | Module không nhận lệnh cấu hình (không phải u-blox) – vẫn dùng được ở 1 Hz; hoặc tắt `gps.ublox.enabled` |

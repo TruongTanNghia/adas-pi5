@@ -1,7 +1,7 @@
 """Kiểm tra camera:  python tools/camera_test.py [--source auto|picamera2|rpicam|usb] [--seconds 5]
 
 Đo FPS thực tế và lưu ảnh camera_test.jpg (xem góc camera, độ nét, vùng tìm biển báo).
-Trước đó nên chạy:  rpicam-hello --list-cameras   (Camera Module 3 hiện là "imx708")
+Trước đó nên chạy:  rpicam-hello --list-cameras   (Module 2 = "imx219", Module 3 = "imx708")
 """
 import argparse
 import sys
@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from adas.camera import open_source  # noqa: E402
 from adas.config import load_config  # noqa: E402
+from adas.sensor import fov_of  # noqa: E402
 
 HINT = """Gợi ý:
   - rpicam-hello --list-cameras  -> không thấy camera: kiểm tra cáp CSI (Pi 4: cáp 15 chân, mặt tiếp xúc
@@ -38,6 +39,11 @@ def main():
     except Exception as e:
         sys.exit(f"❌ Không mở được camera: {e}\n{HINT}")
     print("Nguồn:", src.name)
+    if src.sensor:
+        print(f"Cảm biến: {src.sensor} · chế độ: {src.mode or 'mặc định libcamera'}")
+    h, v = fov_of(cfg["camera"])
+    print(f"Góc nhìn dùng để tính khoảng cách: {h:g}° x {v:g}°"
+          + ("" if src.fov else "  (không dò được cảm biến – lấy theo config/mặc định)"))
     n, t0, frame = 0, time.time(), None
     while time.time() - t0 < a.seconds:
         ok, f, _ = src.read()

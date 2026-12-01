@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from .sensor import fov_of
 from .tracker import Track
 
 LEVEL_NONE, LEVEL_CAUTION, LEVEL_WARN, LEVEL_DANGER = 0, 1, 2, 3
@@ -113,8 +114,7 @@ class Hazard:
 class RiskAssessor:
     def __init__(self, risk_cfg: dict, cam_cfg: dict):
         self.cfg = risk_cfg
-        self.vfov = float(cam_cfg.get("vfov_deg", 41.0))
-        self.hfov = float(cam_cfg.get("hfov_deg", 66.0))
+        self.hfov, self.vfov = fov_of(cam_cfg)   # "auto" -> góc nhìn dò từ cảm biến
         self.groups: dict[str, str] = dict(risk_cfg["groups"])
         self.real_h: dict[str, float] = dict(risk_cfg["real_height_m"])
         self.real_w: dict[str, float] = dict(risk_cfg.get("real_width_m", {}))

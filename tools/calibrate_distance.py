@@ -21,6 +21,7 @@ from adas.camera import open_source  # noqa: E402
 from adas.config import load_config  # noqa: E402
 from adas.detector import YoloDetector  # noqa: E402
 from adas.risk import estimate_distance, focal_px  # noqa: E402
+from adas.sensor import fov_of  # noqa: E402
 
 
 def main():
@@ -46,7 +47,7 @@ def main():
         return
     p = max(people, key=lambda d: d.h)
     real_h = a.height or cfg["risk"]["real_height_m"]["person"]
-    est = estimate_distance(p.h, real_h, focal_px(H, cfg["camera"]["vfov_deg"]), 1.0)
+    est = estimate_distance(p.h, real_h, focal_px(H, fov_of(cfg["camera"])[1]), 1.0)
     scale = a.real / est
     print(f"Khung người cao {p.h:.0f}px -> ước lượng {est:.2f} m (thật {a.real} m)")
     print(f"👉 Ghi vào config.yaml:  risk.distance_scale: {scale:.3f}")

@@ -24,7 +24,27 @@ fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
 python -m pip install --upgrade pip wheel
+# PyTorch (ultralytics cần): bản trên PyPI kéo theo vài GB thư viện CUDA (nvidia-*) – vô dụng trên Pi, làm đầy
+# thẻ nhớ / cài hỏng giữa chừng (=> thiếu cả cv2, ultralytics). Luôn cài bản CPU từ kho của PyTorch.
+TORCH_CPU=https://download.pytorch.org/whl/cpu
+if ! python -c "import sys, torch; sys.exit('+cpu' not in torch.__version__)" 2>/dev/null; then
+  pip uninstall -y torch torchvision >/dev/null 2>&1 || true
+  pip install torch torchvision --index-url "$TORCH_CPU"
+fi
+NV=$(pip list --format=freeze 2>/dev/null | grep -i '^nvidia-' | cut -d= -f1 || true)
+if [[ -n "$NV" ]]; then
+  echo "Gỡ thư viện CUDA thừa từ lần cài trước: $(echo $NV | tr '\n' ' ')"
+  # shellcheck disable=SC2086
+  pip uninstall -y $NV >/dev/null || true
+  pip cache remove 'nvidia*' >/dev/null 2>&1 || true
+fi
 pip install -r requirements.txt
+if ! python -c "import cv2, numpy, torch, ultralytics, ncnn, fastapi, uvicorn, serial, pynmea2, yaml" ; then
+  warn "Cài gói Python chưa xong – xem lỗi pip ở trên (thường do mất mạng / đầy thẻ nhớ: df -h /),"
+  warn "rồi chạy lại ./install.sh. Dọn bộ nhớ đệm pip nếu thiếu chỗ:  .venv/bin/pip cache purge"
+  exit 1
+fi
+python -c "import cv2, torch; print(f'Python OK: opencv {cv2.__version__}, torch {torch.__version__}')"
 python -c "import picamera2" 2>/dev/null && echo "picamera2 OK" || warn "venv không import được picamera2 – sẽ tự dùng rpicam-vid thay thế."
 
 step "3/6 Model nhận diện người/xe/động vật (YOLO26n – NCNN)"

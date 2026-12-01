@@ -15,12 +15,17 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .sensor import SensorMode, ar_crop, effective_fov, list_cameras, pick_mode
+
 log = logging.getLogger(__name__)
 
 
 class FrameSource:
     name = "base"
     realtime = True
+    sensor: str | None = None          # tên cảm biến Pi Camera (imx219, imx708...)
+    mode: SensorMode | None = None     # chế độ cảm biến đã chọn
+    fov: tuple[float, float] | None = None   # góc nhìn thực tế (ngang, dọc) – None nếu không biết
 
     def read(self) -> tuple[bool, np.ndarray | None, float]:
         raise NotImplementedError
@@ -32,24 +37,65 @@ class FrameSource:
 class Picamera2Source(FrameSource):
     name = "picamera2"
 
-    def __init__(self, width: int, height: int, fps: int, hflip=False, vflip=False):
+    def __init__(self, width: int, height: int, fps: int, hflip=False, vflip=False, full_fov=True):
         from picamera2 import Picamera2  # cài bằng apt: python3-picamera2
         from libcamera import Transform
 
         self.cam = Picamera2()
-        cfg = self.cam.create_video_configuration(
-            main={"size": (width, height), "format": "RGB888"},  # RGB888 = thứ tự BGR, hợp OpenCV
-            transform=Transform(hflip=int(hflip), vflip=int(vflip)),
-            controls={"FrameRate": float(fps)},
-            buffer_count=4,
-        )
-        self.cam.configure(cfg)
+        try:
+            self._setup(width, height, fps, hflip, vflip, full_fov, Transform)
+        except Exception:
+            self.release()  # trả camera lại để nguồn dự phòng (rpicam-vid) mở được
+            raise
+
+    def _setup(self, width, height, fps, hflip, vflip, full_fov, Transform):
+        props = self.cam.camera_properties
+        self.sensor = props.get("Model")
+        pixel_array = tuple(props.get("PixelArraySize") or ())
+        kw = dict(main={"size": (width, height), "format": "RGB888"},  # RGB888 = thứ tự BGR, hợp OpenCV
+                  transform=Transform(hflip=int(hflip), vflip=int(vflip)),
+                  controls={"FrameRate": float(fps)}, buffer_count=4)
+        if full_fov:  # chọn chế độ đọc toàn khung (mặc định libcamera hay chọn chế độ cắt giữa -> góc hẹp)
+            try:
+                modes = [SensorMode(int(m["size"][0]), int(m["size"][1]), float(m.get("fps") or 0),
+                                    tuple(int(v) for v in (m.get("crop_limits") or (0, 0, *m["size"]))),
+                                    int(m.get("bit_depth") or 10), True, str(m.get("format", "")))
+                         for m in self.cam.sensor_modes]
+                self.mode = pick_mode(modes, width, height, fps)
+            except Exception as e:
+                log.warning("Không đọc được các chế độ cảm biến (%s) – dùng mặc định libcamera", e)
+        configured = False
+        if self.mode:
+            try:
+                try:
+                    cfg = self.cam.create_video_configuration(
+                        **kw, sensor={"output_size": self.mode.size, "bit_depth": self.mode.bit_depth})
+                except TypeError:  # Picamera2 cũ chưa có tham số sensor
+                    cfg = self.cam.create_video_configuration(**kw, raw={"size": self.mode.size})
+                self.cam.configure(cfg)
+                configured = True
+            except Exception as e:
+                log.warning("Không đặt được chế độ %s (%s) – dùng mặc định libcamera", self.mode, e)
+                self.mode = None
+        if not configured:
+            self.cam.configure(self.cam.create_video_configuration(**kw))
         self.cam.start()
-        try:  # Camera Module 3: lấy nét liên tục
-            from libcamera import controls
-            self.cam.set_controls({"AfMode": controls.AfModeEnum.Continuous})
+        if "AfMode" in (self.cam.camera_controls or {}):  # Camera Module 3: lấy nét liên tục
+            try:
+                from libcamera import controls
+                self.cam.set_controls({"AfMode": controls.AfModeEnum.Continuous})
+            except Exception:
+                pass
+        crop = None
+        try:  # vùng cảm biến thực dùng (sau khi ISP cắt theo tỉ lệ khung) -> góc nhìn thật
+            sc = self.cam.capture_metadata().get("ScalerCrop")
+            if sc:
+                crop = (sc[2], sc[3])
         except Exception:
             pass
+        if crop is None and self.mode:
+            crop = ar_crop(self.mode.crop[2], self.mode.crop[3], width, height)
+        self.fov = effective_fov(self.sensor, pixel_array, crop)
 
     def read(self):
         frame = self.cam.capture_array("main")
@@ -70,7 +116,7 @@ class RpicamSource(FrameSource):
     """
     name = "rpicam"
 
-    def __init__(self, width: int, height: int, fps: int, hflip=False, vflip=False):
+    def __init__(self, width: int, height: int, fps: int, hflip=False, vflip=False, full_fov=True):
         exe = shutil.which("rpicam-vid") or shutil.which("libcamera-vid")
         if not exe:
             raise RuntimeError("Không tìm thấy rpicam-vid")
@@ -78,6 +124,15 @@ class RpicamSource(FrameSource):
         self.frame_bytes = width * height * 3 // 2
         cmd = [exe, "-t", "0", "-n", "--codec", "yuv420", "--width", str(width), "--height", str(height),
                "--framerate", str(fps), "-o", "-"]
+        cams = list_cameras(exe) if full_fov else []
+        if cams:
+            cam = cams[0]
+            self.sensor = cam["model"]
+            self.mode = pick_mode(cam["modes"], width, height, fps)
+            if self.mode:  # chế độ đọc toàn khung (mặc định libcamera hay chọn chế độ cắt giữa -> góc hẹp)
+                cmd += ["--mode", self.mode.rpicam_arg()]
+                self.fov = effective_fov(self.sensor, cam["pixel_array"],
+                                         ar_crop(self.mode.crop[2], self.mode.crop[3], width, height))
         if hflip:
             cmd.append("--hflip")
         if vflip:
@@ -154,6 +209,7 @@ def open_source(cam_cfg: dict, override: str | None = None) -> FrameSource:
     src = str(override or cam_cfg.get("source", "auto"))
     w, h, fps = int(cam_cfg["width"]), int(cam_cfg["height"]), int(cam_cfg["fps"])
     hf, vf = bool(cam_cfg.get("hflip")), bool(cam_cfg.get("vflip"))
+    full = bool(cam_cfg.get("full_fov", True))
 
     if src not in ("auto", "picamera2", "rpicam", "usb"):
         if src.isdigit():
@@ -165,16 +221,24 @@ def open_source(cam_cfg: dict, override: str | None = None) -> FrameSource:
     for kind in order:
         try:
             if kind == "picamera2":
-                s = Picamera2Source(w, h, fps, hf, vf)
+                s = Picamera2Source(w, h, fps, hf, vf, full)
             elif kind == "rpicam":
-                s = RpicamSource(w, h, fps, hf, vf)
+                s = RpicamSource(w, h, fps, hf, vf, full)
                 ok, _, _ = s.read()
+                if not ok and s.mode:  # rpicam-vid cũ không hiểu --mode -> chạy lại với chế độ mặc định
+                    s.release()
+                    s = RpicamSource(w, h, fps, hf, vf, full_fov=False)
+                    ok, _, _ = s.read()
                 if not ok:
                     s.release()
                     raise RuntimeError("rpicam-vid không trả khung hình")
             else:
                 s = OpenCVSource(int(cam_cfg.get("device", 0)), w, h, fps, hflip=hf, vflip=vf)
             log.info("Camera: %s %dx%d@%d", kind, w, h, fps)
+            if s.sensor:
+                log.info("Cảm biến %s · chế độ %s · góc nhìn %s", s.sensor, s.mode or "mặc định libcamera",
+                         f"{s.fov[0]}°x{s.fov[1]}°" if s.fov else "không rõ (dùng hfov/vfov trong config)")
+            cam_cfg["_fov"] = s.fov   # dùng khi hfov_deg/vfov_deg = auto (xem sensor.fov_of)
             return s
         except Exception as e:  # thử nguồn tiếp theo
             errors.append(f"{kind}: {e}")

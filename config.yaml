@@ -11,8 +11,12 @@ camera:
   fps: 30
   hflip: false          # lật ảnh nếu gắn camera ngược
   vflip: false
-  hfov_deg: 66          # góc nhìn ngang – Camera Module 3: 66 | bản Wide: 102
-  vfov_deg: 41          # góc nhìn dọc  – Camera Module 3: 41 | bản Wide: 67
+  full_fov: true        # Pi Camera: đọc toàn khung cảm biến rồi thu nhỏ (không để libcamera cắt giữa làm hẹp góc)
+  # Góc nhìn dùng để ước lượng khoảng cách & vị trí biển tự học. auto = tự tính theo cảm biến dò được:
+  #   Module 2 (imx219) ~62x37 · Module 3 (imx708) 66x41 · Module 3 Wide ~102x67 (ở khung 16:9)
+  # Webcam USB / HQ camera (ống kính rời): ghi số đo được, ví dụ hfov_deg: 70
+  hfov_deg: auto
+  vfov_deg: auto
 
 models:
   objects:              # người, xe, động vật, đèn giao thông (COCO)

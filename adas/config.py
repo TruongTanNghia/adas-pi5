@@ -23,8 +23,9 @@ DEFAULTS: dict[str, Any] = {
         "fps": 30,
         "hflip": False,
         "vflip": False,
-        "hfov_deg": 66.0,          # Camera Module 3 thường: 66 / wide: 102
-        "vfov_deg": 41.0,          # Camera Module 3 thường: 41 / wide: 67
+        "full_fov": True,          # Pi Camera: chọn chế độ đọc toàn khung cảm biến (không cắt góc nhìn)
+        "hfov_deg": "auto",        # auto = tính từ cảm biến dò được (Module 2/3/3 Wide); không rõ -> 66
+        "vfov_deg": "auto",        # auto = tính từ cảm biến dò được; không rõ -> 41
         "file_realtime": True,     # video file: phát theo thời gian thực (giống camera)
         "loop_file": True,
     },

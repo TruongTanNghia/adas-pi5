@@ -65,7 +65,7 @@ camera xác nhận.
 ```mermaid
 flowchart LR
   GPS["GPS NEO-M8N<br/>(UART / USB)"] --> PI["Raspberry Pi 5 / Pi 4"]
-  CAM["Camera Module 3<br/>(tuỳ chọn)"] --> PI
+  CAM["Camera Module 2/3<br/>(tuỳ chọn)"] --> PI
   PI --> SCR["Màn hình 7&quot;<br/>Chromium kiosk"]
   PI --> SPK["Loa USB / HDMI"]
   PHONE["Điện thoại<br/>(Wi-Fi)"] <-->|"dashboard, nhập điểm đến"| PI

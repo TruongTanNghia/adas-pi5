@@ -23,6 +23,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from .geo import destination_point, haversine_m, relative_position
+from .sensor import fov_of
 from .pointdb import POINT_TYPES, AlertPoint, PointDB, direction_ok
 from .speed_limit import SpeedLimitResolver
 from .vi_text import distance_phrase, lower_first, number_to_words
@@ -372,8 +373,8 @@ class RoadAlertEngine(threading.Thread):
             if last is not None and self.odo - last < lc.get("same_pass_m", 150.0):
                 return None                  # cùng một lần đi qua (biển bị che rồi hiện lại)
             self._learn_last[mapped] = self.odo
-        lat, lon = estimate_sign_position(fix.lat, fix.lon, heading, box, frame_wh,
-                                          self.cam_cfg.get("hfov_deg", 66.0), self.cam_cfg.get("vfov_deg", 41.0),
+        hfov, vfov = fov_of(self.cam_cfg)   # góc nhìn thật của cảm biến (sai góc -> sai vị trí biển)
+        lat, lon = estimate_sign_position(fix.lat, fix.lon, heading, box, frame_wh, hfov, vfov,
                                           lc.get("sign_size_m", 0.7))
         t, code, value = mapped
         p, status = self.db.learn(t, lat, lon, heading, value=value, code=code, name=info.name,
