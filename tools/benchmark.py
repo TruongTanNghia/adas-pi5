@@ -1,4 +1,4 @@
-"""Đo tốc độ suy luận các model trên Pi 5.
+"""Đo tốc độ suy luận các model trên Pi (tự dùng model theo loại máy – Pi 4: bản 320).
 
     python tools/benchmark.py                 # ảnh ngẫu nhiên 1280x720
     python tools/benchmark.py --image xe.jpg --n 50
@@ -37,6 +37,7 @@ def main():
     ap.add_argument("--n", type=int, default=30)
     a = ap.parse_args()
     cfg = load_config(ROOT / "config.yaml")
+    print(f"Máy: {cfg['_board']}")
     img = cv2.imread(a.image) if a.image else np.random.randint(0, 255, (720, 1280, 3), np.uint8)
     o = cfg["models"]["objects"]
     bench("objects", YoloDetector(o["path"], o["imgsz"], o["conf"]), img, a.n)
