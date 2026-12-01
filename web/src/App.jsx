@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { postJSON, useAdasState, useConfig, usePoints, useRoute } from "./api.js";
 import MapView from "./components/MapView.jsx";
 import {
@@ -23,12 +23,18 @@ function ViewTabs({ view, onPick, camOn }) {
   );
 }
 
-function CameraOff({ camera }) {
+function CameraOff({ system }) {
+  const failed = system?.camera === "lỗi";
   return (
     <div className="cam-off">
       <b>Camera chưa bật</b>
-      <span>{camera === "lỗi" ? "Không mở được camera – xem log chương trình." : "Chương trình đang chạy không dùng camera."}</span>
-      <small>Kiểm tra: python tools/camera_test.py · chạy lại ./run.sh (không thêm --source none)</small>
+      <span>
+        {failed
+          ? "Không mở được camera – chương trình tự thử lại mỗi 5 giây."
+          : "Chương trình đang chạy không dùng camera (--source none)."}
+      </span>
+      {failed && system?.camera_error && <code className="cam-err">{system.camera_error}</code>}
+      <small>Kiểm tra riêng camera: tắt ./run.sh rồi chạy python tools/camera_test.py</small>
     </div>
   );
 }
@@ -50,8 +56,11 @@ export default function App() {
   const pickView = (v) => {
     setView(v);
     localStorage.setItem(VIEW_KEY, v);
-    postJSON("/api/view", { view: v }).catch(() => {}); // máy chủ dừng / chạy lại mô phỏng
   };
+  // báo tab cho máy chủ (dừng / chạy lại mô phỏng) – cả khi vừa mở trang hoặc máy chủ vừa khởi động lại
+  useEffect(() => {
+    if (connected) postJSON("/api/view", { view }).catch(() => {});
+  }, [connected, view]);
   const showCam = view === "camera";
 
   return (
@@ -62,7 +71,7 @@ export default function App() {
           camOn ? (
             <VideoPanel vision={vision} connected={connected} roadBanner={roadBanner(road)} />
           ) : (
-            <CameraOff camera={state?.system?.camera} />
+            <CameraOff system={state?.system} />
           )
         ) : (
           <div className="gps-only">

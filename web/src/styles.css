@@ -88,6 +88,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .cam-off b { color: var(--text); font-size: 22px; }
 .cam-off small { font-size: 12px; opacity: .8; }
+.cam-off .cam-err {
+  max-width: 90%; max-height: 40%; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  padding: 8px 12px; border-radius: 8px; background: #2a1215; color: #fca5a5; font-size: 12px; text-align: left;
+  user-select: text;
+}
 
 .cluster {
   display: flex; align-items: center; gap: 14px;

@@ -26,6 +26,7 @@ class AppContext:
     def __init__(self, cfg, state, gps, navigator, alerts, speaker=None, road=None):
         self.cfg, self.state, self.gps, self.nav, self.alerts, self.speaker = cfg, state, gps, navigator, alerts, speaker
         self.road = road
+        self.view = "sim"      # tab giao diện đang mở: "sim" (mô phỏng) | "camera" – xem POST /api/view
 
     def snapshot(self) -> dict:
         vision, cam_limit = self.state.get_vision()
@@ -210,6 +211,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         """Tab giao diện: "camera" = dừng mô phỏng (tuyến demo + GPS giả lập) để xem camera;
         "sim" = chạy lại mô phỏng (chỉ khi GPS đang ở chế độ giả lập). GPS thật thì không đụng tới."""
         view = payload.get("view")
+        if view in ("sim", "camera"):
+            ctx.view = view
         g, nav = ctx.gps, ctx.nav
         sim = getattr(g, "source", "") == "sim"
         if view == "camera":

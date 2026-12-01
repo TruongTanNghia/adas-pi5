@@ -9,6 +9,7 @@ Ví dụ:
 from __future__ import annotations
 
 import argparse
+import importlib
 import logging
 import signal
 import sys
@@ -64,6 +65,72 @@ def open_point_db(cfg: dict, demo: bool = False, override: str | None = None) ->
     return db
 
 
+class CameraManager:
+    """Mở camera + luồng thị giác. Lỗi thì ghi lý do lên giao diện (system.camera_error) và – với camera
+    thật – tự thử lại mỗi retry_s giây: camera đang bị chương trình khác giữ, vừa cắm lại cáp, hay vừa
+    cài OpenCV đều tự lên hình mà không cần chạy lại ./run.sh."""
+
+    LIVE = ("auto", "picamera2", "rpicam", "usb")
+
+    def __init__(self, cfg, args, gps, alerts, state, road, retry_s: float = 5.0):
+        self.cfg, self.args, self.gps, self.alerts, self.state, self.road = cfg, args, gps, alerts, state, road
+        self.src = str(args.source or cfg["camera"].get("source", "auto"))
+        self.live = self.src.lower() in self.LIVE or self.src.isdigit()
+        self.retry_s = retry_s
+        self.camera = self.vision = None
+        self._stop = threading.Event()
+        self._last_err = None
+
+    def start(self):
+        if self.src.lower() == "none":
+            self.state.system.update({"camera": "không dùng", "camera_on": False, "camera_error": None})
+            return
+        if not self._try() and self.live:
+            log.info("Sẽ tự thử mở lại camera mỗi %.0f s", self.retry_s)
+            threading.Thread(target=self._retry_loop, name="camera-retry", daemon=True).start()
+
+    def _try(self) -> bool:
+        camera = None
+        try:
+            importlib.invalidate_caches()        # vừa cài OpenCV (apt) trong lúc chương trình đang chạy
+            from .camera import LatestFrameCamera, open_source
+            from .vision import VisionPipeline
+
+            source = open_source(self.cfg["camera"], self.args.source)
+            camera = LatestFrameCamera(source)
+            vision = VisionPipeline(self.cfg, camera, self.gps, self.alerts, self.state,
+                                    show_window=self.args.window, record_path=self.args.record,
+                                    max_frames=self.args.max_frames, road=self.road)
+            vision.start()
+        except Exception as e:
+            if camera is not None:
+                camera.stop()
+            err = f"{type(e).__name__}: {e}" if isinstance(e, ImportError) else str(e)
+            if err != self._last_err:          # không lặp log mỗi lần thử lại
+                log.error("Không chạy được camera/thị giác (%s) – tiếp tục ở chế độ chỉ GPS + CSDL điểm cảnh báo",
+                          err)
+                self._last_err = err
+            self.state.system.update({"camera": "lỗi", "camera_on": False, "camera_error": err})
+            return False
+        self.camera, self.vision = camera, vision
+        self.state.system.update({"camera": source.name, "camera_on": True, "camera_error": None})
+        if self._last_err:
+            log.info("Đã mở được camera (%s) sau khi thử lại", source.name)
+        return True
+
+    def _retry_loop(self):
+        while not self._stop.wait(self.retry_s):
+            if self._try():
+                return
+
+    def stop(self):
+        self._stop.set()
+        if self.vision:
+            self.vision.stop()
+        if self.camera:
+            self.camera.stop()
+
+
 def main(argv=None):
     args = parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -99,45 +166,25 @@ def main(argv=None):
     road.start()
     log.info("CSDL điểm cảnh báo: %s (%d điểm)", db.path, db.count())
 
-    # ---- camera + thị giác (tuỳ chọn) ----
-    camera = vision = None
-    cam_name = "không dùng"
-    src = args.source or cfg["camera"].get("source", "auto")
-    if str(src).lower() != "none":
-        try:
-            from .camera import LatestFrameCamera, open_source
-            from .vision import VisionPipeline
-
-            source = open_source(cfg["camera"], args.source)
-            camera = LatestFrameCamera(source)
-            vision = VisionPipeline(cfg, camera, gps, alerts, state, show_window=args.window,
-                                    record_path=args.record, max_frames=args.max_frames, road=road)
-            vision.start()
-            cam_name = source.name
-        except Exception as e:
-            log.error("Không chạy được camera/thị giác (%s) – tiếp tục ở chế độ chỉ GPS + CSDL điểm cảnh báo", e)
-            if camera is not None:
-                camera.stop()
-            camera = vision = None
-            cam_name = "lỗi"
-    state.system.update({"camera": cam_name, "camera_on": vision is not None, "gps": gps.source,
-                         "voice": speaker.engine_name})
+    # ---- camera + thị giác (tuỳ chọn; lỗi thì tự thử lại) ----
+    cams = CameraManager(cfg, args, gps, alerts, state, road)
+    cams.start()
+    state.system.update({"gps": gps.source, "voice": speaker.engine_name})
     alerts.notify("ready", "Hệ thống cảnh báo giao thông đã sẵn sàng", priority=5, cooldown_s=0, ttl_s=10)
 
+    ctx = AppContext(cfg, state, gps, nav, alerts, speaker, road=road)
     if args.demo_route:
-        threading.Timer(1.0, lambda: nav.set_destination("demo")).start()
+        # không chạy tuyến demo nếu giao diện đang ở tab Camera (tab đó dừng mô phỏng)
+        threading.Timer(1.0, lambda: ctx.view != "camera" and nav.set_destination("demo")).start()
 
     stop_evt = threading.Event()
 
     def shutdown(*_):
         log.info("Đang tắt…")
-        if vision:
-            vision.stop()
+        cams.stop()
         road.stop()
         nav.stop()
         gps.stop()
-        if camera:
-            camera.stop()
         speaker.stop()
         road.join(timeout=1.0)
         db.close()
@@ -145,7 +192,7 @@ def main(argv=None):
     if cfg["web"].get("enabled", True):
         import uvicorn
 
-        app = create_app(AppContext(cfg, state, gps, nav, alerts, speaker, road=road))
+        app = create_app(ctx)
         log.info("Giao diện: http://localhost:%d", cfg["web"]["port"])
         try:
             uvicorn.run(app, host=cfg["web"]["host"], port=int(cfg["web"]["port"]), log_level="warning")
@@ -154,12 +201,12 @@ def main(argv=None):
     else:
         def on_signal(*_):
             stop_evt.set()
-            if vision:
-                vision.stop()
+            if cams.vision:
+                cams.vision.stop()
 
         signal.signal(signal.SIGINT, on_signal)
         signal.signal(signal.SIGTERM, on_signal)
-        while not stop_evt.is_set() and (vision is None or vision.is_alive()):
+        while not stop_evt.is_set() and (cams.vision is None or cams.vision.is_alive()):
             time.sleep(0.2)
         shutdown()
     return 0
