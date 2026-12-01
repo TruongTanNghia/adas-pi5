@@ -1,0 +1,9 @@
+# Luôn lưu & checkout file chữ với xuống dòng LF (script .sh chạy trên Pi sẽ hỏng nếu dính CRLF của Windows)
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.pt binary
+*.onnx binary
+*.bin binary
+*.db binary
