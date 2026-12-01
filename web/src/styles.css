@@ -71,6 +71,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: rgba(11, 15, 20, .75); color: var(--muted); font-size: 18px;
 }
 
+.view-tabs { flex: none; display: flex; gap: 6px; }
+.view-tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 18px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--muted); font-weight: 600; font-size: 14px;
+}
+.view-tab.on { background: var(--accent); border-color: transparent; color: #04121a; }
+.view-tab .dot { width: 8px; height: 8px; border-radius: 50%; background: #5b6472; }
+.view-tab .dot.live { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.view-tab.on .dot.live { background: #047857; box-shadow: none; }
+.cam-off {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; text-align: center; padding: 20px;
+  background: var(--panel); border-radius: var(--radius); color: var(--muted);
+}
+.cam-off b { color: var(--text); font-size: 22px; }
+.cam-off small { font-size: 12px; opacity: .8; }
+
 .cluster {
   display: flex; align-items: center; gap: 14px;
   background: var(--panel); border-radius: var(--radius); padding: 8px 14px;

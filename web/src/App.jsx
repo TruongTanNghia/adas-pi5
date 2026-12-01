@@ -6,6 +6,33 @@ import {
 } from "./components/Panels.jsx";
 import { AheadList, LimitCluster, roadBanner } from "./components/Road.jsx";
 
+const VIEW_KEY = "adas.view";
+
+function ViewTabs({ view, onPick, camOn }) {
+  return (
+    <nav className="view-tabs">
+      <button className={`view-tab ${view === "sim" ? "on" : ""}`} onClick={() => onPick("sim")}>
+        Mô phỏng
+      </button>
+      <button className={`view-tab ${view === "camera" ? "on" : ""}`} onClick={() => onPick("camera")}
+        title={camOn ? "Camera đang chạy" : "Camera chưa bật"}>
+        <span className={`dot ${camOn ? "live" : ""}`} />
+        Camera
+      </button>
+    </nav>
+  );
+}
+
+function CameraOff({ camera }) {
+  return (
+    <div className="cam-off">
+      <b>Camera chưa bật</b>
+      <span>{camera === "lỗi" ? "Không mở được camera – xem log chương trình." : "Chương trình đang chạy không dùng camera."}</span>
+      <small>Kiểm tra: python tools/camera_test.py · chạy lại ./run.sh (không thêm --source none)</small>
+    </div>
+  );
+}
+
 export default function App() {
   const [state, connected] = useAdasState();
   const config = useConfig();
@@ -18,12 +45,24 @@ export default function App() {
   const vision = state?.vision;
   const camOn = state?.system?.camera_on !== false;
   const os = road?.overspeed?.level || 0;
+  // 2 tab: "Mô phỏng" (giới hạn tốc độ + điểm phía trước, mặc định) và "Camera" (video). Ghi nhớ tab đã chọn.
+  const [view, setView] = useState(() => localStorage.getItem(VIEW_KEY) || "sim");
+  const pickView = (v) => {
+    setView(v);
+    localStorage.setItem(VIEW_KEY, v);
+  };
+  const showCam = view === "camera";
 
   return (
-    <div className={`app lvl-${vision?.level || 0} os-${os} ${camOn ? "" : "no-cam"}`}>
+    <div className={`app lvl-${vision?.level || 0} os-${os} ${showCam ? "" : "no-cam"}`}>
       <main className="left">
-        {camOn ? (
-          <VideoPanel vision={vision} connected={connected} roadBanner={roadBanner(road)} />
+        <ViewTabs view={view} onPick={pickView} camOn={camOn} />
+        {showCam ? (
+          camOn ? (
+            <VideoPanel vision={vision} connected={connected} roadBanner={roadBanner(road)} />
+          ) : (
+            <CameraOff camera={state?.system?.camera} />
+          )
         ) : (
           <div className="gps-only">
             <LimitCluster road={road} gps={state?.gps} />
@@ -31,7 +70,7 @@ export default function App() {
             {!connected && <div className="offline">Mất kết nối tới thiết bị…</div>}
           </div>
         )}
-        {camOn && (
+        {showCam && (
           <div className="cluster">
             <LimitCluster road={road} gps={state?.gps} />
             <AheadList road={road} max={3} />
