@@ -46,6 +46,10 @@ def sign_to_point(info) -> tuple[str, str, int | None] | None:
         return "residential_start", code, None
     if code == "R.421":
         return "residential_end", code, None
+    if code == "CAM.GS":                   # biển "Đường có camera giám sát" -> tự học vị trí camera
+        return "traffic_camera", code, None
+    if code == "W.244":                    # "Đoạn đường hay xảy ra tai nạn" -> điểm đen
+        return "black_spot", code, None
     if code.startswith("GEN-") or info.type not in ("prohibitory", "warning", "mandatory"):
         return None
     return info.type, code, None

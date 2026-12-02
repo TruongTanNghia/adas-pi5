@@ -7,7 +7,6 @@ runs/
 # model .pt: chỉ kèm yolo26n.pt gốc (để xuất lại NCNN không cần mạng)
 models/*.pt
 !models/yolo26n.pt
-models/signs_ncnn_model/
 web/node_modules/
 *.mp4
 calib.jpg

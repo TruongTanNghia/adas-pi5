@@ -1,7 +1,7 @@
 """Xuất model YOLO sang NCNN (định dạng nhanh nhất trên CPU Raspberry Pi 5).
 
     python tools/export_models.py                       # yolo26n.pt -> models/yolo26n_ncnn_model
-    python tools/export_models.py --model best.pt --name signs --imgsz 640
+    python tools/export_models.py --model best.pt --name signs --imgsz 640 --half
 """
 import argparse
 import shutil
@@ -19,6 +19,7 @@ def main():
     ap.add_argument("--model", default="yolo26n.pt", help="file .pt (tên chuẩn sẽ tự tải)")
     ap.add_argument("--name", default=None, help="tên thư mục đích: <name>_ncnn_model")
     ap.add_argument("--imgsz", type=int, default=cfg["models"]["objects"]["imgsz"])
+    ap.add_argument("--half", action="store_true", help="lưu trọng số fp16 (file .bin nhỏ một nửa)")
     a = ap.parse_args()
 
     import tempfile
@@ -37,10 +38,11 @@ def main():
             shutil.copy2(src, work)
         else:
             work = Path(a.model)          # tên chuẩn -> Ultralytics tự tải
-        out = Path(YOLO(str(work)).export(format="ncnn", imgsz=a.imgsz))
+        out = Path(YOLO(str(work)).export(format="ncnn", imgsz=a.imgsz, half=a.half))
         if dst.exists():
             shutil.rmtree(dst)
-        shutil.copytree(out, dst)
+        # bỏ script thử do Ultralytics sinh ra (chứa đường dẫn tạm, cần torch) và __pycache__
+        shutil.copytree(out, dst, ignore=shutil.ignore_patterns("model_ncnn.py", "__pycache__"))
     print(f"✅ Đã xuất: {dst}  (imgsz={a.imgsz})")
 
 

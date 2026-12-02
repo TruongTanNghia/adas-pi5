@@ -86,8 +86,8 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
    chmod +x install.sh && ./install.sh --uart     # bỏ --uart nếu dùng GPS USB
    sudo reboot
    ```
-   Repo **đã kèm sẵn** model YOLO26n (NCNN + `.pt` gốc) và giọng Piper tiếng Việt – không cần tải thêm.
-   Chỉ **model biển báo Việt Nam** phải tự train (mục 8).
+   Repo **đã kèm sẵn** model YOLO26n (NCNN + `.pt` gốc), **model biển báo Việt Nam 82 lớp** (mục 8) và giọng
+   Piper tiếng Việt – không cần tải thêm.
 3. Kiểm tra:
    ```bash
    source .venv/bin/activate
@@ -213,10 +213,16 @@ Cột CSV: `id,type,code,name,lat,lon,heading,value,source,confirmations,confide
 
 ## 8. Model biển báo Việt Nam
 
-Model COCO kèm sẵn chỉ biết **biển STOP** và **đèn giao thông**. Để camera đọc biển VN (P.127, P.102, R.420…) và **tự học
-bản đồ biển báo**, train model riêng theo **[training/README.md](training/README.md)** (có notebook Colab), chép
-`signs_ncnn_model` vào `models/`. Ý nghĩa/câu đọc từng biển: `data/signs_vi.yaml`.
-Chưa có model này thì các cảnh báo từ CSDL + tốc độ mặc định vẫn hoạt động đầy đủ.
+Repo **kèm sẵn** model biển báo Việt Nam **YOLO11s – 82 lớp** (Hugging Face `star092304/traffic-sign-detection-vietnam-yolo`,
+Apache-2.0): biển tốc độ 10–120 km/h, hết hạn chế, cấm, nguy hiểm, hiệu lệnh, **khu đông dân cư / hết khu đông dân cư**,
+**đường có camera giám sát**… Bản 640 (`models/signs_ncnn_model`) cho Pi 5, bản 416 (`models/signs_416_ncnn_model`)
+tự dùng trên Pi 4. Tự kiểm tra trên 40 ảnh test: recall 0.93 / precision 0.97 (bản 640), 0.88 / 0.98 (bản 416) – chi
+tiết trong `models/signs_ncnn_model/MODEL_CARD.md`.
+
+Tên lớp tiếng Anh được ánh xạ sang mã QCVN trong `data/signs_vi.yaml` (mục `aliases`, kiểm tra bởi
+`tests/test_signs_model.py`): biển tốc độ → cập nhật giới hạn; `End of 50km/h` → hết hạn chế; R.420/R.421 → đổi tốc độ mặc
+định; biển camera giám sát → tự học điểm camera vào CSDL. Muốn chính xác hơn trên đường thật, train tiếp bằng ảnh quay
+từ camera trên xe theo **[training/README.md](training/README.md)** rồi xuất đè vào `models/signs_ncnn_model`.
 
 ---
 
@@ -255,7 +261,7 @@ adas-pi5/
 │   ├── signs_vi.yaml           ý nghĩa & câu đọc biển báo (QCVN 41:2019)
 │   ├── demo_route.json         tuyến demo (Q.1, TP.HCM – toạ độ gần đúng)
 │   └── demo_points.geojson     8 điểm cảnh báo mẫu dọc tuyến demo
-├── models/                     yolo26n_ncnn_model (416, Pi 5) + yolo26n_320_ncnn_model (Pi 4) + yolo26n.pt + voices/ (kèm sẵn), signs_ncnn_model (tự train)
+├── models/                     yolo26n_ncnn_model (416, Pi 5) + yolo26n_320_ncnn_model (Pi 4) + yolo26n.pt + voices/ + signs_ncnn_model / signs_416_ncnn_model (biển báo VN) – kèm sẵn
 ├── tools/                      simulate_drive, import_osm, points, make_demo_points, ui_preview, gps_monitor…
 ├── docs/THUYET_MINH.md         thuyết minh đồ án
 └── tests/                      pytest: test_core.py (v1) + test_road.py (cảnh báo giao thông) + test_gps.py
@@ -270,7 +276,7 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 
 | Hiện tượng | Cách xử lý |
 | --- | --- |
-| Giới hạn luôn là "Mặc định" | CSDL trống quanh khu vực → `tools/import_osm.py`, nhập file, hoặc train model biển báo để tự học |
+| Giới hạn luôn là "Mặc định" | CSDL trống quanh khu vực → `tools/import_osm.py`, nhập file, hoặc chạy xe qua biển cho camera tự học |
 | Không báo điểm dù ở gần | Điểm có `heading` ngược chiều xe, hoặc lệch > 30° so với hướng đi; xe đứng yên thì hướng GPS chưa có |
 | `import_osm.py` báo 429/504 | Overpass công cộng đang bận – script tự thử lại; tỉnh lớn nên chia nhỏ bằng `--bbox` |
 | pip báo `ResolutionImpossible` … `no matching distributions available for your environment: torch` | Thẻ nhớ đang chạy **Raspberry Pi OS 32-bit** (`getconf LONG_BIT` ra `32`; `uname -m` vẫn báo `aarch64` vì kernel 64-bit). `git pull` rồi chạy lại `./install.sh` – script tự cài **bản gọn**: GPS + cảnh báo tốc độ/camera phạt nguội + camera + AI nhận diện (model NCNN chạy bằng thư viện `ncnn` trực tiếp, kết quả trùng khớp Ultralytics, không cần PyTorch) + giọng espeak + giao diện. Riêng giọng Piper cần Raspberry Pi OS **64-bit** (onnxruntime không có bản 32-bit) |

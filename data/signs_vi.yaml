@@ -83,6 +83,32 @@ signs:
   I.409:   {name: "Chỗ quay xe", type: info}
   I.423b:  {name: "Đường người đi bộ sang ngang", type: info}
 
+  # ---------------- Bổ sung cho model biển báo kèm sẵn (star092304, 82 lớp) ----------------
+  # Mã theo QCVN 41:2019/BGTVT; dòng có "# ?" là mã chưa chắc – cần đối chiếu lại văn bản gốc.
+  P.124d:  {name: "Cấm rẽ phải và quay đầu xe", type: prohibitory}
+  P.124e:  {name: "Cấm xe ô tô rẽ trái và quay đầu xe", type: prohibitory}
+  P.131b:  {name: "Cấm đỗ xe vào những ngày lẻ", type: prohibitory}
+  P.131c:  {name: "Cấm đỗ xe vào những ngày chẵn", type: prohibitory}
+  P.139:   {name: "Cấm đi thẳng và rẽ phải", type: prohibitory}                     # ?
+  X.MOTO-TRAI: {name: "Cấm xe mô tô rẽ trái", type: prohibitory}                   # chưa rõ mã QCVN
+  X.HAI-BA-BANH: {name: "Cấm xe hai bánh và ba bánh", type: prohibitory}           # chưa rõ mã QCVN
+  R.302b:  {name: "Hướng phải đi vòng sang trái", type: mandatory}
+  R.412:   {name: "Làn đường dành riêng cho từng loại xe", type: mandatory, speak: ""}   # ?
+  W.202b:  {name: "Nhiều chỗ ngoặt nguy hiểm liên tiếp, chỗ đầu tiên sang phải", type: warning, speak: "Chú ý, nhiều chỗ ngoặt nguy hiểm liên tiếp"}
+  W.203a:  {name: "Đường bị hẹp cả hai bên", type: warning}
+  W.203b:  {name: "Đường bị hẹp về phía trái", type: warning}
+  W.203c:  {name: "Đường bị hẹp về phía phải", type: warning}
+  W.214:   {name: "Cầu hẹp", type: warning}                                         # ?
+  W.222a:  {name: "Đường trơn", type: warning}
+  W.235:   {name: "Đường đôi", type: warning, speak: "Bắt đầu đường đôi"}
+  W.239b:  {name: "Chiều cao tĩnh không thực tế", type: warning, speak: "Chú ý, hạn chế chiều cao"}   # ?
+  W.244:   {name: "Đoạn đường hay xảy ra tai nạn", type: warning}
+  W.246a:  {name: "Chú ý chướng ngại vật", type: warning}                            # ?
+  I.408:   {name: "Nơi đỗ xe", type: info, speak: ""}
+  I.425:   {name: "Bệnh viện", type: info, speak: ""}
+  I.434a:  {name: "Bến xe buýt", type: info, speak: ""}
+  CAM.GS:  {name: "Đường có camera giám sát", type: info, speak: "Chú ý, đường có camera giám sát"}   # -> điểm camera giám sát trong CSDL
+
 # Tên lớp cụ thể của một số bộ dữ liệu phổ biến -> mã biển
 aliases:
   "stop sign": R.122                    # lớp COCO (dùng khi chưa có model biển báo riêng)
@@ -100,6 +126,66 @@ aliases:
   "cam con lai": GEN-P
   "nguy hiem": GEN-W
   "hieu lenh": GEN-R
+
+  # --- model kèm sẵn models/signs_ncnn_model (Hugging Face star092304/traffic-sign-detection-vietnam-yolo) ---
+  # Biển tốc độ "Speed limit 40km/h"... tự khớp P.127 qua từ khoá "speed" và đọc số; các lớp dưới đây cần
+  # chỉ rõ vì từ khoá sẽ hiểu sai (vd "Speed Bump" không phải biển tốc độ, "End of 50km/h" là HẾT hạn chế).
+  "Speed Bump": W.221b
+  "End of 50km/h speed limit": DP.127
+  "End of all prohibition": DP.135
+  "Residential area": R.420
+  "sparsely populated area": R.421
+  "Road with Surveillance Camera": CAM.GS
+  "U-Turn Area": I.409
+  "Bus Stop": I.434a
+  "Parking": I.408
+  "Hospital": I.425
+  "Accident area": W.244
+  "Turn Right Only": R.301
+  "Turn Left": R.301
+  "Turn Right": R.301
+  "Keep left": R.302b
+  "No Trucks and Bus": P.107
+  "No Trucks": P.106a
+  "No bus": P.107a
+  "No Cars": P.103a
+  "No left turn for cars": P.103c
+  "No Moto": P.104
+  "No Motobike Left Turn": X.MOTO-TRAI
+  "No Two or Three-wheeled Vehicles": X.HAI-BA-BANH
+  "Height Limit": P.117
+  "Low Clearance": W.239b
+  "No Horns": P.128
+  "No U-Turn": P.124a
+  "No U-Turn for Cars": P.124b
+  "No U-Turn and No Left Turn": P.124c
+  "No U-Turn and No Right Turn": P.124d
+  "No U-Turn and Left Turn for Cars": P.124e
+  "No Left or Right Turn": P.137
+  "No Straight and Right Turn": P.139
+  "No Parking on Odd Days": P.131b
+  "No Parking on Even Days": P.131c
+  "Danger": W.233
+  "Double curve first to right": W.202b
+  "Obstacle on the Road": W.246a
+  "Traffic light ahead": W.209
+  "Sharp Left Turn": W.201a
+  "Sharp Right Turn": W.201b
+  "Intersection with a Minor Road": W.207
+  "Intersection with Equal Roads": W.205
+  "Intersection with a Priority Road": W.208
+  "Pedestrian Lane": R.305
+  "Narrow Road Left Side": W.203b
+  "Narrow Road Right Side": W.203c
+  "Narrow road both sides": W.203a
+  "Level Crossing with Barriers": W.210
+  "Steep ascent": W.220
+  "Narrow bridge": W.214
+  "Uneven road": W.221a
+  "Slippery Road": W.222a
+  "Dual carriageway": W.235
+  "Lane Allocation": R.412
+  "One way street": I.407a
 
 # Luật từ khoá (tên lớp đã bỏ dấu, chữ thường). Thứ tự quan trọng: cụ thể trước, chung sau.
 keywords:

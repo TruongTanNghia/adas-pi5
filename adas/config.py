@@ -203,7 +203,7 @@ DEFAULTS: dict[str, Any] = {
         "pi4": {                    # Raspberry Pi 4: CPU chậm hơn Pi 5 khoảng 2–3 lần
             "models": {
                 "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
-                "signs": {"every_n_frames": 3},
+                "signs": {"path": "models/signs_416_ncnn_model", "imgsz": 416, "every_n_frames": 3},
             },
             "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},
         },

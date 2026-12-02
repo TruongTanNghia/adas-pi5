@@ -23,7 +23,7 @@ models:
     path: models/yolo26n_ncnn_model
     imgsz: 416          # 320 = nhanh hơn, 640 = xa hơn/chính xác hơn
     conf: 0.35
-  signs:                # model biển báo Việt Nam (tự train – xem training/README.md)
+  signs:                # model biển báo Việt Nam: kèm sẵn 82 lớp (YOLO11s – models/signs_ncnn_model/MODEL_CARD.md)
     enabled: true
     path: models/signs_ncnn_model
     imgsz: 640
@@ -131,5 +131,5 @@ profiles:
   pi4:                  # Raspberry Pi 4 (CPU chậm hơn Pi 5 khoảng 2–3 lần)
     models:
       objects: {path: models/yolo26n_320_ncnn_model, imgsz: 320}   # model đèn giao thông xuất sẵn ở 320
-      signs: {every_n_frames: 3}                                   # biển báo: chạy 1 trong 3 khung
+      signs: {path: models/signs_416_ncnn_model, imgsz: 416, every_n_frames: 3}   # biển báo bản 416, 1/3 khung
     web: {stream_width: 800, stream_fps: 10, jpeg_quality: 65}

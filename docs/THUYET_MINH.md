@@ -364,7 +364,7 @@ của nút thêm 1 chạm và cơ chế tự học.
 | Hành lang ±30° là hình nón, không khớp theo đồ thị đường | Có thể báo nhầm điểm trên đường song song cùng chiều; ở khúc cua, điểm có thể ra khỏi nón | Lọc hướng áp dụng ±45°; điểm đã theo dõi chỉ bị bỏ khi cách > 60 m |
 | Khoảng cách đọc là đường chim bay | Trên đường cong, khoảng cách thực tế dài hơn | Mốc đọc cách nhau đủ rộng (500/200 m) |
 | Độ phủ OSM ở Việt Nam thấp | Nhiều nơi chỉ có tốc độ mặc định | Tự học + nhập tay + nhập file |
-| Tự học cần model biển báo VN | Chưa train model thì chỉ học được biển STOP | Notebook Colab trong `training/` |
+| Model biển báo train trên ảnh cùng nguồn với tập test | Ngoài đường thật độ chính xác thấp hơn số đo (recall 0.93 trên tập test) | Train tiếp bằng ảnh từ camera trên xe – notebook Colab trong `training/` |
 | Chưa có "bằng chứng phủ định" | Biển đã bị gỡ vẫn được báo | Lệnh `prune` theo độ tin cậy; biển đổi giá trị được cập nhật |
 | Hiệu lực biển sau nút giao là heuristic (rẽ ≥ 60°) | Đi thẳng qua nút giao vẫn giữ giới hạn cũ | Giữ tối đa 3 km; gặp biển mới thì cập nhật |
 | Bảng mặc định cần đúng văn bản pháp luật hiện hành | Sai lệch nếu luật thay đổi | Tách riêng `data/speed_rules_vn.yaml`, ghi rõ nguồn |

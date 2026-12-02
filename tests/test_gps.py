@@ -117,7 +117,8 @@ def test_board_detect_and_pi4_profile(tmp_path):
     assert c["_board"] == "pi4" and c["models"]["objects"]["path"] == "models/yolo26n_320_ncnn_model"
     assert c["models"]["objects"]["imgsz"] == 320 and c["models"]["signs"]["every_n_frames"] == 3
     assert c["web"]["stream_fps"] == 10
-    assert c["models"]["signs"]["imgsz"] == 640                    # khoá không có trong profile giữ nguyên
+    assert c["models"]["signs"]["conf"] == 0.5                     # khoá không có trong profile giữ nguyên
+    assert c["models"]["signs"]["imgsz"] == 416                    # Pi 4: model biển báo bản 416
     cfg5 = tmp_path / "pi5.yaml"
     cfg5.write_text("board: pi5\n", encoding="utf-8")
     assert load_config(cfg5)["models"]["objects"]["path"] == "models/yolo26n_ncnn_model"

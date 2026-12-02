@@ -1,8 +1,9 @@
 # Train model nhận diện biển báo Việt Nam
 
-Model COCO có sẵn (YOLO26n) chỉ biết **biển STOP** và **đèn giao thông**. Để đọc được biển Việt Nam
-(cấm ngược chiều, tốc độ tối đa 50, cấm đỗ, trẻ em…) cần train một model riêng. Model này **train trên PC có GPU
-hoặc Google Colab**, rồi chép kết quả (`signs_ncnn_model`) sang Pi.
+Repo đã **kèm sẵn** một model biển báo Việt Nam train sẵn (YOLO11s, 82 lớp – xem
+`models/signs_ncnn_model/MODEL_CARD.md`). Hướng dẫn dưới đây dùng khi muốn **train lại / train tiếp** (thêm ảnh quay
+từ camera trên xe, thêm lớp biển) – **train trên PC có GPU hoặc Google Colab**, rồi chép kết quả
+(`signs_ncnn_model`) sang Pi. Có thể train tiếp từ `best.pt` của model kèm sẵn thay vì từ đầu.
 
 ## 1. Chọn bộ dữ liệu
 
