@@ -9,7 +9,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
 | **Tự học bản đồ biển báo** (điểm mới) | Camera xác nhận biển → lưu kèm **vị trí ước lượng + hướng đi**, gộp các lần thấy trong **30 m**, độ tin cậy tăng theo số lần thấy → **lần sau đi qua, báo trước khi camera nhìn thấy biển** |
 | **Quá tốc độ 3 mức** | vượt 1–5 km/h: hiện chữ · > 5 km/h: đọc cảnh báo · > 10 km/h: **beep** + đọc; có trễ (hysteresis) và chống lặp |
 | **Nạp dữ liệu** | Script **OpenStreetMap** (Overpass: `maxspeed`, `highway=speed_camera`) cho một tỉnh/thành · nhập/xuất **CSV / GeoJSON** · nút **"+ Camera tại đây"** 1 chạm trên dashboard |
-| **Chỉ đường Google Maps** | Routes API (tiếng Việt, ô tô / xe máy) + Maps JavaScript API; tự tính lại khi đi lệch |
+| **Chỉ đường** | **Miễn phí, không cần key**: bản đồ OpenStreetMap + tìm đường OSRM + tìm địa điểm Nominatim, câu hướng dẫn tiếng Việt. Có Google key thì dùng Google Routes API + Maps JavaScript API. Tự tính lại khi đi lệch |
 | **Giọng nói tiếng Việt offline** | Piper TTS `vi_VN-vais1000-medium` (**kèm sẵn**), dự phòng espeak-ng |
 | **Màn hình** | Dashboard React: vòng giới hạn tốc độ lớn + nguồn dữ liệu, danh sách cảnh báo phía trước kèm khoảng cách, điểm cảnh báo trên bản đồ. Chạy được **không cần camera** |
 | Phụ: đèn giao thông, **cảnh báo va chạm** | Va chạm là tính năng phụ, **tắt mặc định** (`risk.enabled: true` để bật) |
@@ -24,7 +24,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
                                   │ biển vừa xác nhận (P.127, DP.127, R.420/421, biển cấm…)
  Camera ──► YOLO biển báo (ROI) ──► SignTracker ──┘  + TỰ HỌC: PointDB.learn(vị trí, hướng)
         └─► YOLO26n COCO: đèn giao thông (+ va chạm nếu bật)
- Navigator (Google Routes API) ─────────────────────────────────────────────────────► AlertManager
+ Navigator (OSRM miễn phí / Google Routes API) ─────────────────────────────────────► AlertManager
  FastAPI: /ws (trạng thái 5 Hz) · /api/points · /api/points/here · /stream.mjpg ──► Dashboard React
 ```
 
@@ -42,7 +42,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
 | Màn hình | 7" HDMI 1024×600 / Touch Display 2 | Giao diện tự co giãn 800×480 → 1920×1080, xem được trên điện thoại |
 | Loa | Loa USB, loa màn hình HDMI hoặc Bluetooth | **Pi 5 không có jack 3.5 mm** (Pi 4 có) |
 | Nguồn | DC-DC 12V → 5.1V cổng USB-C: **5A** cho Pi 5, **3A** cho Pi 4 | Nguồn yếu → Pi giảm xung |
-| Mạng | Wi-Fi điện thoại / USB 4G | Chỉ cần cho Google Maps. **Cảnh báo tốc độ, camera, biển báo chạy offline** |
+| Mạng | Wi-Fi điện thoại / USB 4G | Chỉ cần cho bản đồ + chỉ đường. **Cảnh báo tốc độ, camera, biển báo chạy offline** |
 
 ### 1.1 Đấu GPS UART (NEO-6M / NEO-M8N) – giống nhau trên Pi 4 và Pi 5
 
@@ -197,7 +197,16 @@ Cột CSV: `id,type,code,name,lat,lon,heading,value,source,confirmations,confide
 
 ---
 
-## 7. Google Maps API key (chỉ cần cho dẫn đường)
+## 7. Chỉ đường
+
+**Mặc định không cần làm gì**: không có Google key thì máy tự dùng OpenStreetMap – miễn phí, không đăng ký, không
+gắn thẻ. Bấm khung chỉ đường trên dashboard, gõ **tên địa điểm** (ví dụ `Chợ Bến Thành`, `Sân bay Tân Sơn Nhất`)
+hoặc tọa độ `10.7725, 106.698`. Máy tìm quanh vị trí xe trước (30 km), rồi mới tìm cả nước; tên điểm tìm được hiện
+trên khung dẫn đường để kiểm tra. Địa chỉ có số nhà kém chính xác hơn Google (dữ liệu số nhà ở Việt Nam trên OSM còn
+thưa) – nên gõ tên địa điểm/tên đường. Máy chủ công cộng OSRM/Nominatim chỉ dành cho lưu lượng nhỏ, đủ cho một thiết
+bị; không có dữ liệu kẹt xe.
+
+### Tuỳ chọn: Google Maps API key (bản đồ/chỉ đường của Google, có tính kẹt xe)
 
 1. **console.cloud.google.com** → tạo Project → gắn **Billing**.
 2. Bật **Routes API** và **Maps JavaScript API**; tạo 2 key: *máy chủ* (chỉ Routes API) và *trình duyệt*
@@ -250,7 +259,8 @@ adas-pi5/
 │   ├── osm_import.py           Overpass API -> điểm tốc độ / camera
 │   ├── alerts.py               gom cảnh báo, ưu tiên, quá tốc độ 3 mức
 │   ├── signs.py · vision.py    nhận diện + xác nhận biển báo, đèn giao thông, (va chạm)
-│   ├── navigation.py           Google Routes API
+│   ├── navigation.py           dẫn đường: chiếu GPS lên tuyến, đọc hướng dẫn, tính lại khi lệch
+│   ├── osm_nav.py              chỉ đường miễn phí: OSRM + Nominatim, câu hướng dẫn tiếng Việt
 │   ├── gps.py · geo.py         NMEA / GPS giả lập, hình học địa lý
 │   ├── tts.py · vi_text.py     Piper / espeak-ng, đọc số tiếng Việt
 │   ├── web.py                  FastAPI: WebSocket, API điểm cảnh báo, MJPEG
@@ -297,7 +307,8 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
   Dữ liệu điểm cảnh báo có thể thiếu hoặc lỗi thời; bảng tốc độ mặc định cần đối chiếu văn bản gốc.
 - Không thao tác màn hình khi đang lái – nút "+ Camera tại đây" nên do người ngồi cạnh bấm.
 - YOLO (Ultralytics) theo giấy phép **AGPL-3.0**. Giọng Piper `vi_VN-vais1000-medium`: dữ liệu VAIS-1000, **CC BY 4.0**.
-  Dữ liệu OSM © OpenStreetMap contributors, **ODbL**. Bản đồ/chỉ đường Google tuân thủ Điều khoản Google Maps Platform.
+  Dữ liệu OSM © OpenStreetMap contributors, **ODbL** (bản đồ nền, tìm đường OSRM, tìm địa điểm Nominatim – dùng theo
+  chính sách sử dụng của các máy chủ công cộng). Bản đồ/chỉ đường Google tuân thủ Điều khoản Google Maps Platform.
 
 ---
 *AI Học Lập Trình – Trương Tấn Nghĩa*

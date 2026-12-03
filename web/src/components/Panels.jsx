@@ -187,7 +187,9 @@ export function SearchDrawer({ open, onClose, config, nav, gps, road }) {
         </div>
         <form className="search-row" onSubmit={(e) => { e.preventDefault(); go(text.trim()); }}>
           <input autoFocus value={text} onChange={(e) => setText(e.target.value)}
-            placeholder={config?.has_routes_key ? "Nhập địa chỉ, ví dụ: 12 Lê Lợi, Quận 1" : "Chưa có Routes API key – chỉ chạy được tuyến demo"}
+            placeholder={config?.route_provider === "google" ? "Nhập địa chỉ, ví dụ: 12 Lê Lợi, Quận 1"
+              : config?.route_provider === "osm" ? "Nhập tên địa điểm, ví dụ: Chợ Bến Thành"
+              : "Chưa có dịch vụ chỉ đường – chỉ chạy được tuyến demo"}
             disabled={busy} />
           <button className="btn primary" disabled={busy || !text.trim()}>{busy ? "…" : "Đi"}</button>
         </form>

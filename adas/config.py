@@ -147,6 +147,14 @@ DEFAULTS: dict[str, Any] = {
         "sim_noise_m": 0.0,
     },
     "navigation": {
+        "provider": "auto",         # auto: Google nếu có key, không thì OpenStreetMap | google | osm
+        "osm": {                    # chỉ đường miễn phí, không cần key (adas/osm_nav.py)
+            "router_url": "https://router.project-osrm.org",
+            "profile": "driving",
+            "geocoder_url": "https://nominatim.openstreetmap.org",
+            "search_radius_km": 30,     # tìm địa điểm quanh vị trí xe trước, rồi mới tìm cả nước
+            "tiles_url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        },
         "routes_api_key": "",       # hoặc biến môi trường GOOGLE_ROUTES_API_KEY
         "maps_js_key": "",          # hoặc biến môi trường GOOGLE_MAPS_JS_KEY
         "map_id": "DEMO_MAP_ID",

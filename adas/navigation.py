@@ -1,4 +1,4 @@
-"""Chỉ đường bằng Google Maps Platform – Routes API (computeRoutes).
+"""Chỉ đường: Google Maps Platform – Routes API (khi có key) hoặc OpenStreetMap/OSRM (miễn phí, không cần key).
 
 Luồng: GPS -> chiếu vị trí lên tuyến -> khoảng cách tới điểm rẽ kế tiếp
       -> đọc hướng dẫn tiếng Việt ở các mốc 800 / 300 / 100 m và lúc sắp rẽ
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from .config import resolve_path
 from .geo import (LatLon, LocalProjector, cumulative_distances, decode_polyline, haversine_m,
                   project_to_segment)
+from .osm_nav import NominatimGeocoder, OsrmClient, osrm_instruction, parse_latlon
 from .vi_text import distance_phrase, duration_phrase, first_line, lower_first
 
 log = logging.getLogger(__name__)
@@ -117,6 +118,41 @@ def route_from_api(resp: dict, destination: str = "") -> Route:
                       parse_duration(r.get("duration")), pts)]
     return build_route(steps, float(r.get("distanceMeters", 0) or 0), parse_duration(r.get("duration")),
                        destination)
+
+
+def route_from_osrm(resp: dict, destination: str = "") -> Route:
+    """Chuyển JSON route của OSRM -> Route (bỏ bước 'arrive' dài 0 m; đến nơi do Navigator xử lý)."""
+    routes = resp.get("routes") or []
+    if not routes:
+        raise ValueError("Không tìm được lộ trình tới địa điểm này")
+    r = routes[0]
+    steps: list[Step] = []
+    for leg in r.get("legs") or []:
+        for st in leg.get("steps") or []:
+            typ = (st.get("maneuver") or {}).get("type")
+            if typ == "arrive":
+                continue
+            pts = decode_polyline(st.get("geometry") or "")
+            if len(pts) < 2:
+                continue
+            if typ in ("exit roundabout", "exit rotary") and steps:
+                # "Vào vòng xuyến, lối ra thứ N" đã nói đủ -> gộp đoạn ra vòng xuyến vào bước trước
+                prev = steps[-1]
+                prev.points += pts[1:]
+                prev.distance_m += float(st.get("distance") or 0)
+                prev.duration_s += float(st.get("duration") or 0)
+                continue
+            text, code = osrm_instruction(st)
+            steps.append(Step(index=len(steps), instruction=text, maneuver=code,
+                              distance_m=float(st.get("distance") or 0), duration_s=float(st.get("duration") or 0),
+                              points=pts))
+    if not steps:
+        pts = decode_polyline(r.get("geometry") or "")
+        if len(pts) < 2:
+            raise ValueError("Phản hồi OSRM không có đường đi")
+        steps = [Step(0, "Đi theo lộ trình", "DEPART", float(r.get("distance") or 0),
+                      float(r.get("duration") or 0), pts)]
+    return build_route(steps, float(r.get("distance") or 0), float(r.get("duration") or 0), destination)
 
 
 def build_route(steps: list[Step], distance_m: float, duration_s: float, destination: str = "") -> Route:
@@ -257,10 +293,18 @@ class Navigator:
         self.cfg = nav_cfg
         self.gps = gps
         self.alerts = alerts
+        provider = str(nav_cfg.get("provider") or "auto").lower()   # auto | google | osm
         self.client = (GoogleRoutesClient(nav_cfg["routes_api_key"], nav_cfg["travel_mode"],
                                           nav_cfg.get("routing_preference"), nav_cfg["language"],
                                           nav_cfg["region"])
-                       if nav_cfg.get("routes_api_key") else None)
+                       if nav_cfg.get("routes_api_key") and provider in ("auto", "google") else None)
+        # không có Google key -> OpenStreetMap (OSRM + Nominatim), miễn phí
+        osm = nav_cfg.get("osm") or {}
+        use_osm = self.client is None and provider in ("auto", "osm")
+        self.osm = OsrmClient(osm.get("router_url") or "https://router.project-osrm.org",
+                              osm.get("profile") or "driving") if use_osm else None
+        self.geocoder = NominatimGeocoder(osm.get("geocoder_url") or "https://nominatim.openstreetmap.org",
+                                          osm.get("search_radius_km", 30)) if use_osm else None
         self._lock = threading.RLock()
         self.route: Route | None = None
         self.progress: RouteProgress | None = None
@@ -301,29 +345,49 @@ class Navigator:
                 return self.route.version, self.route.points, self.route.cum
             return None
 
+    @property
+    def provider(self) -> str:
+        return "google" if self.client is not None else "osm" if self.osm is not None else "none"
+
+    def _compute(self, origin: LatLon, destination, heading: float | None, label: str | None):
+        """-> (Route, điểm đến dùng khi tính lại đường). OSM: địa chỉ được đổi sang tọa độ một lần."""
+        if self.client is not None:
+            return route_from_api(self.client.compute(origin, destination, heading),
+                                  label or str(destination)), destination
+        if self.osm is not None:
+            if isinstance(destination, (tuple, list)):
+                dest = (float(destination[0]), float(destination[1]))
+                name = label or f"{dest[0]:.5f}, {dest[1]:.5f}"
+            else:
+                dest, name = parse_latlon(destination), label or str(destination)
+                if dest is None:
+                    lat, lon, found = self.geocoder.search(str(destination), near=origin)
+                    dest, name = (lat, lon), label or found
+            return route_from_osrm(self.osm.compute(origin, dest, heading), name), dest
+        raise RuntimeError("Chưa cấu hình dịch vụ chỉ đường – chỉ chạy được tuyến demo")
+
     def set_destination(self, destination, label: str | None = None) -> dict:
-        """destination: địa chỉ (str), (lat, lon), hoặc 'demo'."""
+        """destination: địa chỉ / tên địa điểm (str), (lat, lon), hoặc 'demo'."""
         fix = self.gps.latest()
         is_demo = isinstance(destination, str) and destination.strip().lower() == "demo"
         with self._lock:
             self.state.status, self.state.message = "routing", "Đang tìm đường…"
         try:
-            if is_demo or self.client is None:
-                if not is_demo:
-                    raise RuntimeError("Chưa cấu hình Google API key – chỉ chạy được tuyến demo")
-                route = self._load_demo()
+            if is_demo:
+                route, dest_key = self._load_demo(), destination
             else:
+                if self.provider == "none":
+                    raise RuntimeError("Chưa cấu hình dịch vụ chỉ đường – chỉ chạy được tuyến demo")
                 if not fix.valid:
                     raise RuntimeError("Chưa có tín hiệu GPS – chưa thể tìm đường")
                 heading = fix.heading if fix.speed_kmh > 5 else None
-                route = route_from_api(self.client.compute((fix.lat, fix.lon), destination, heading),
-                                       label or str(destination))
+                route, dest_key = self._compute((fix.lat, fix.lon), destination, heading, label)
         except Exception as e:
             with self._lock:
                 self.state = NavState(status="error", message=str(e))
             log.warning("Tìm đường thất bại: %s", e)
             return {"ok": False, "error": str(e)}
-        self._activate(route, destination)
+        self._activate(route, dest_key)
         km = distance_phrase(route.length_m)
         self._say("nav:start", f"Bắt đầu dẫn đường. Quãng đường {km}, khoảng {duration_phrase(route.duration_s or route.length_m / 8.0)}.",
                   priority=3, ttl=10)
@@ -374,7 +438,7 @@ class Navigator:
                 "offroute_m": None if s.offroute_m is None else round(s.offroute_m),
                 "route_version": s.route_version if self.route else self._version,
                 "step_idx": s.step_idx, "is_demo": s.is_demo,
-                "snapped": s.snapped, "has_key": self.client is not None,
+                "snapped": s.snapped, "has_key": self.client is not None, "provider": self.provider,
             }
 
     # ---------- logic dẫn đường ----------
@@ -407,8 +471,8 @@ class Navigator:
                 self._off_count += 1
             else:
                 self._off_count = 0
-            if (self._off_count >= self.cfg["offroute_fixes"] and self.client is not None
-                    and not self._rerouting
+            if (self._off_count >= self.cfg["offroute_fixes"] and self.provider != "none"
+                    and not route.is_demo and not self._rerouting
                     and time.monotonic() - self._last_reroute > self.cfg["reroute_cooldown_s"]):
                 self._last_reroute = time.monotonic()
                 self._rerouting = True
@@ -456,8 +520,7 @@ class Navigator:
             fix = self.gps.latest()
             dest = self._last_dest
             heading = fix.heading if fix.speed_kmh > 5 else None
-            route = route_from_api(self.client.compute((fix.lat, fix.lon), dest, heading),
-                                   self.state.destination)
+            route, dest = self._compute((fix.lat, fix.lon), dest, heading, self.state.destination)
             self._activate(route, dest)
             self._say("nav:rerouted", "Đã cập nhật lộ trình mới.", priority=3)
         except Exception as e:

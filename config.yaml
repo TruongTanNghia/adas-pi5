@@ -84,7 +84,10 @@ gps:
   sim_speed_kmh: 35
 
 navigation:
-  # Google Maps Platform – nên dùng biến môi trường thay vì ghi key vào file:
+  # Không có Google key -> tự dùng OpenStreetMap (miễn phí, không cần đăng ký): bản đồ OSM, tìm đường OSRM,
+  # tìm địa điểm Nominatim. Cần mạng (Wi-Fi điện thoại / 4G). provider: auto | google | osm
+  provider: auto
+  # Google Maps Platform (tuỳ chọn) – nên dùng biến môi trường thay vì ghi key vào file:
   #   GOOGLE_ROUTES_API_KEY  (bật "Routes API")
   #   GOOGLE_MAPS_JS_KEY     (bật "Maps JavaScript API", giới hạn theo HTTP referrer)
   routes_api_key: ""

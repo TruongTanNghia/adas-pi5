@@ -107,6 +107,8 @@ def create_app(ctx: AppContext) -> FastAPI:
             "favorites": nav.get("favorites") or [],
             "gps_source": ctx.gps.source,
             "has_routes_key": bool(nav.get("routes_api_key")),
+            "route_provider": ctx.nav.provider,          # google | osm | none
+            "tiles_url": (nav.get("osm") or {}).get("tiles_url") or "",
             "ego_zone": ctx.cfg["risk"]["ego_zone"],
             "collision": bool(ctx.cfg["risk"].get("enabled")),
             "point_types": POINT_TYPES,

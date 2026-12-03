@@ -196,6 +196,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .map-note { position: absolute; left: 8px; top: 6px; right: 8px; font-size: 11px; color: var(--muted); }
 .map-error { position: absolute; inset: auto 8px 8px 8px; background: #3b0d0d; color: #fecaca; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
 .car-arrow { transition: transform .4s; }
+/* Leaflet: z-index 0 gom các lớp bản đồ (z 400+) lại, nút "Bám xe" / "+ Camera" nằm trên được */
+.map.osm { z-index: 0; background: #111820; }
+.osm-icon { background: none; border: 0; }
+.osm-icon .pm { width: 26px; height: 26px; }
+.leaflet-control-attribution { font-size: 10px; }
 .dest-pin { font-size: 26px; }
 .follow { position: absolute; right: 8px; top: 8px; }
 .pm { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 15px;

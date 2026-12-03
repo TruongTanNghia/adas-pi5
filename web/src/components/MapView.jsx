@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { AddCameraButton, PointIcon } from "./Road.jsx";
 
 // biểu tượng điểm cảnh báo trên Google Maps (HTML thuần cho AdvancedMarkerElement)
@@ -150,7 +152,121 @@ function GoogleMap({ apiKey, mapId, route, gps, nav, follow, points }) {
   );
 }
 
-/** Bản đồ đơn giản (SVG) khi chưa có Google Maps key – vẫn thấy tuyến & vị trí xe. */
+const CAR_HTML =
+  '<div class="car-arrow"><svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="17" fill="rgba(34,211,238,.25)"/>' +
+  '<path d="M20 5 31 32 20 26 9 32z" fill="#22d3ee" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>';
+
+/** Bản đồ OpenStreetMap (Leaflet) – miễn phí, không cần key. Cần mạng để tải ảnh nền. */
+function OsmMap({ tilesUrl, route, gps, nav, follow, points, onUserMove }) {
+  const box = useRef(null);
+  const g = useRef({});
+  const [ready, setReady] = useState(false);
+  const [tileErr, setTileErr] = useState(false);
+
+  useEffect(() => {
+    const center = gps?.valid ? [gps.lat, gps.lon] : [10.7769, 106.7009];
+    const map = L.map(box.current, { zoomControl: false }).setView(center, 16);
+    map.attributionControl.setPrefix(false);
+    let loaded = 0;
+    let failed = 0;
+    L.tileLayer(tilesUrl, {
+      maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
+    })
+      .on("tileload", () => { loaded += 1; setTileErr(false); })
+      .on("tileerror", () => { failed += 1; if (!loaded && failed >= 4) setTileErr(true); })
+      .addTo(map);
+    map.on("dragstart", () => onUserMove?.());
+    g.current = {
+      map,
+      line: L.polyline([], { color: "#22d3ee", weight: 7, opacity: 0.95 }).addTo(map),
+      car: L.marker(center, {
+        icon: L.divIcon({ className: "osm-icon", html: CAR_HTML, iconSize: [40, 40], iconAnchor: [20, 20] }),
+        zIndexOffset: 1000, interactive: false,
+      }).addTo(map),
+      dest: null,
+      markers: new Map(),
+    };
+    setReady(true);
+    return () => {
+      map.remove();
+      g.current = {};
+      setReady(false);
+    };
+  }, [tilesUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fitRoute = () => {
+    const { map, line } = g.current;
+    if (map && line && line.getLatLngs().length) map.fitBounds(line.getBounds(), { padding: [40, 40] });
+  };
+
+  // vẽ tuyến + cờ đích
+  useEffect(() => {
+    const { map, line } = g.current;
+    if (!ready || !map) return;
+    const path = route?.path || [];
+    line.setLatLngs(path);
+    if (g.current.dest) {
+      g.current.dest.remove();
+      g.current.dest = null;
+    }
+    if (path.length) {
+      g.current.dest = L.marker(path[path.length - 1], {
+        icon: L.divIcon({ className: "osm-icon dest-pin", html: "🏁", iconSize: [28, 28], iconAnchor: [6, 26] }),
+        interactive: false,
+      }).addTo(map);
+      if (!follow) fitRoute();
+    }
+  }, [ready, route]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // điểm cảnh báo: chỉ thêm/bớt marker thay đổi
+  useEffect(() => {
+    const { map, markers } = g.current;
+    if (!ready || !map) return;
+    const seen = new Set();
+    for (const p of points || []) {
+      const key = `${p.id}:${p.value}:${p.type}`;
+      seen.add(key);
+      if (!markers.has(key)) {
+        markers.set(key, L.marker([p.lat, p.lon], {
+          icon: L.divIcon({ className: "osm-icon", html: markerEl(p).outerHTML, iconSize: [26, 26], iconAnchor: [13, 13] }),
+          title: `${p.label} (#${p.id})`, zIndexOffset: 500,
+        }).addTo(map));
+      }
+    }
+    for (const [key, m] of markers) {
+      if (!seen.has(key)) {
+        m.remove();
+        markers.delete(key);
+      }
+    }
+  }, [ready, points]);
+
+  // vị trí xe + bám theo (Leaflet không xoay bản đồ -> xoay mũi tên theo hướng xe)
+  useEffect(() => {
+    const { map, car } = g.current;
+    if (!ready || !map || !gps?.valid) return;
+    const pos = nav?.snapped && nav.status === "navigating" ? nav.snapped : [gps.lat, gps.lon];
+    car.setLatLng(pos);
+    const el = car.getElement()?.querySelector(".car-arrow");
+    if (el) el.style.transform = `rotate(${gps.heading ?? 0}deg)`;
+    if (follow) map.setView(pos, gps.speed_kmh > 50 ? 16 : 17, { animate: true });
+  }, [ready, gps?.lat, gps?.lon, gps?.heading, follow, nav?.snapped]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // tắt "bám xe" -> xem toàn tuyến
+  useEffect(() => {
+    if (ready && !follow) fitRoute();
+  }, [ready, follow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="map-wrap">
+      <div ref={box} className="map osm" />
+      {tileErr && <div className="map-error">Không tải được bản đồ OpenStreetMap – kiểm tra mạng (Wi-Fi / 4G)</div>}
+    </div>
+  );
+}
+
+/** Bản đồ đơn giản (SVG) khi không có dịch vụ bản đồ – vẫn thấy tuyến & vị trí xe. */
 function FallbackMap({ route, gps, nav, points }) {
   const view = useMemo(() => {
     const pts = route?.path || [];
@@ -205,7 +321,7 @@ function FallbackMap({ route, gps, nav, points }) {
           </g>
         )}
       </svg>
-      <div className="map-note">Bản đồ đơn giản – thêm Google Maps key để xem bản đồ thật</div>
+      <div className="map-note">Bản đồ đơn giản</div>
     </div>
   );
 }
@@ -213,14 +329,18 @@ function FallbackMap({ route, gps, nav, points }) {
 export default function MapView({ config, route, gps, nav, points, onPointsChanged }) {
   const [follow, setFollow] = useState(true);
   const key = config?.maps_js_key;
+  const tiles = !key && config?.tiles_url;
   return (
     <div className="map-panel">
       {key ? (
         <GoogleMap apiKey={key} mapId={config.map_id} route={route} gps={gps} nav={nav} follow={follow} points={points} />
+      ) : tiles ? (
+        <OsmMap tilesUrl={tiles} route={route} gps={gps} nav={nav} follow={follow} points={points}
+          onUserMove={() => setFollow(false)} />
       ) : (
         <FallbackMap route={route} gps={gps} nav={nav} points={points} />
       )}
-      {key && (
+      {(key || tiles) && (
         <button className={`chip follow ${follow ? "on" : ""}`} onClick={() => setFollow(!follow)}>
           {follow ? "🧭 Bám xe" : "🗺️ Toàn tuyến"}
         </button>
