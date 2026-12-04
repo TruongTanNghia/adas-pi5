@@ -13,7 +13,7 @@ import cv2
 from .alerts import AlertManager
 from .detector import make_detector, resolve_model_path
 from .hud import draw_hud
-from .risk import RiskAssessor
+from .risk import GROUP_VI, RiskAssessor, watched_groups
 from .signs import SignCatalog, SignTracker
 from .config import resolve_path
 from .state import SharedState
@@ -36,8 +36,8 @@ class VisionPipeline(threading.Thread):
         self.frames_done = 0
 
         rcfg = cfg["risk"]
-        self.collision = bool(rcfg.get("enabled", False))
-        self.groups: dict[str, str] = dict(rcfg["groups"]) if self.collision else {}
+        self.groups: dict[str, str] = watched_groups(rcfg)   # vd. chỉ "person" khi risk.watch: [pedestrian]
+        self.collision = bool(self.groups)
         self.risk = RiskAssessor(rcfg, cfg["camera"])
         self.tracker = IouTracker()
 
@@ -67,8 +67,10 @@ class VisionPipeline(threading.Thread):
             log.warning("Không chạy được AI nhận diện (%s) – camera chỉ hiển thị video, không đọc biển báo",
                         self.ai_error)
         else:
-            log.info("Thị giác: biển báo=%s, đèn=%s, va chạm=%s", "model VN" if self.sign_det else "STOP (COCO)",
-                     "bật" if "traffic light" in wanted else "tắt", "bật" if self.collision else "tắt")
+            watching = ", ".join(GROUP_VI.get(g, g) for g in sorted(set(self.groups.values())))
+            log.info("Thị giác: biển báo=%s, đèn=%s, cảnh báo phía trước=%s",
+                     "model VN" if self.sign_det else "STOP (COCO)",
+                     "bật" if "traffic light" in wanted else "tắt", watching or "tắt")
 
         self.catalog = SignCatalog(resolve_path(scfg["catalog"]))
         self.signs = SignTracker(self.catalog, scfg["confirm_hits"], scfg["confirm_window"],

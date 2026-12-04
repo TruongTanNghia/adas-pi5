@@ -10,6 +10,7 @@ import hashlib
 import itertools
 import logging
 import math
+import os
 import queue
 import shutil
 import struct
@@ -96,6 +97,24 @@ def make_engine(vcfg: dict):
     return NullEngine()
 
 
+def pick_player(player=None) -> tuple[list[str], dict | None]:
+    """Trình phát + biến môi trường cho nó. "auto": phát qua PipeWire/PulseAudio như trình duyệt -> ra đúng loa
+    đang chọn trên desktop (aplay đi thẳng ALSA, dễ ra nhầm HDMI/jack hoặc không tới loa Bluetooth/USB)."""
+    if player and player != "auto":
+        return ([player] if isinstance(player, str) else list(player)), None
+    env = None
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    if not run and hasattr(os, "getuid"):              # chạy qua SSH/cron: vẫn tìm phiên âm thanh của user
+        run = f"/run/user/{os.getuid()}"
+        env = {**os.environ, "XDG_RUNTIME_DIR": run}
+    if run:
+        if shutil.which("pw-play") and Path(run, "pipewire-0").exists():
+            return ["pw-play"], env
+        if shutil.which("paplay") and Path(run, "pulse", "native").exists():
+            return ["paplay"], env
+    return ["aplay", "-q"], None
+
+
 def write_beep(path: Path, freq=1000.0, dur=0.12, gap=0.06, repeats=2, rate=22050):
     frames = bytearray()
     for r in range(repeats):
@@ -116,10 +135,13 @@ class Speaker(threading.Thread):
         super().__init__(name="speaker", daemon=True)
         self.cfg = vcfg
         self.engine = make_engine(vcfg)
-        self.player = list(vcfg.get("player") or ["aplay", "-q"])
+        self.player, self._env = pick_player(vcfg.get("player", "auto"))
         self.can_play = shutil.which(self.player[0]) is not None
         if not self.can_play and not isinstance(self.engine, NullEngine):
             log.warning("Không tìm thấy trình phát âm thanh '%s'", self.player[0])
+        log.info("Giọng đọc: %s, phát bằng %s", self.engine.name, " ".join(self.player))
+        self._errors_seen: set[str] = set()
+        self._killed = False
         self.cache = resolve_path(vcfg.get("cache_dir", "cache/tts"))
         self.cache.mkdir(parents=True, exist_ok=True)
         self.beep_path = self.cache / "_beep.wav"
@@ -167,6 +189,7 @@ class Speaker(threading.Thread):
         return None
 
     def _kill(self):
+        self._killed = True
         try:
             self._proc.terminate()
         except Exception:
@@ -176,16 +199,26 @@ class Speaker(threading.Thread):
         if not self.can_play:
             return
         with self._plock:
-            self._proc = subprocess.Popen(self.player + [str(path)], stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL)
+            self._killed = False
+            proc = self._proc = subprocess.Popen(self.player + [str(path)], stdout=subprocess.DEVNULL,
+                                                 stderr=subprocess.PIPE, env=self._env)
             self._playing_prio = prio
+        err = b""
         try:
-            self._proc.wait(timeout=30)
+            _, err = proc.communicate(timeout=30)
         except subprocess.TimeoutExpired:
             self._kill()
+            proc.wait()
         finally:
             with self._plock:
                 self._proc, self._playing_prio = None, None
+        if proc.returncode and not self._killed:
+            # trước đây lỗi phát bị giấu -> loa im mà không biết vì sao; báo mỗi loại lỗi một lần
+            msg = err.decode("utf-8", "replace").strip()[-300:] or f"mã lỗi {proc.returncode}"
+            if msg not in self._errors_seen:
+                self._errors_seen.add(msg)
+                log.warning("Không phát được âm thanh bằng '%s': %s – kiểm tra loa / đầu ra âm thanh "
+                            "(chuột phải biểu tượng loa trên desktop)", self.player[0], msg)
 
     def run(self):
         while self._running:

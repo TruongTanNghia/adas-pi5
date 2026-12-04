@@ -21,6 +21,8 @@ WARN_TEXT = {
     "vehicle": "Giữ khoảng cách với xe phía trước",
     "animal": "Chú ý, có động vật trên đường",
 }
+DANGER_TEXT = {"pedestrian": "Nguy hiểm! Có người phía trước, phanh ngay!"}
+DANGER_DEFAULT = "Nguy hiểm! Phanh ngay!"
 
 OVERSPEED_DEFAULTS = {
     "show_kmh": 1.0,          # vượt 1–5 km/h: chỉ hiện chữ
@@ -43,7 +45,7 @@ PREWARM = [
     "Hệ thống cảnh báo giao thông đã sẵn sàng", "Đèn đỏ phía trước", "Đèn xanh, có thể đi",
     "Bạn đã đến nơi.", "Bạn đã đi lệch lộ trình. Đang tính lại đường.",
 ] + [overspeed_text(lv, v) for v in (40, 50, 60, 80) for lv in (2, 3)]
-PREWARM_COLLISION = list(WARN_TEXT.values()) + ["Nguy hiểm! Phanh ngay!"]
+PREWARM_COLLISION = list(WARN_TEXT.values()) + list(DANGER_TEXT.values()) + [DANGER_DEFAULT]
 
 
 class AlertManager:
@@ -88,7 +90,7 @@ class AlertManager:
             return
         h = hazards[0]
         if top_level >= LEVEL_DANGER:
-            self.notify("danger", "Nguy hiểm! Phanh ngay!", level="danger", priority=0,
+            self.notify("danger", DANGER_TEXT.get(h.group, DANGER_DEFAULT), level="danger", priority=0,
                         cooldown_s=self.cfg["danger_cooldown_s"], ttl_s=2.0, beep=True, now=now)
         else:
             text = WARN_TEXT.get(h.group, "Chú ý phía trước")

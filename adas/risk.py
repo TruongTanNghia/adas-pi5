@@ -28,6 +28,17 @@ LABEL_ASCII = {
 }
 
 
+GROUP_VI = {"pedestrian": "người đi bộ", "two_wheeler": "xe máy, xe đạp", "vehicle": "ô tô", "animal": "động vật"}
+
+
+def watched_groups(risk_cfg: dict) -> dict[str, str]:
+    """Nhãn COCO -> nhóm, chỉ giữ các nhóm cần cảnh báo (risk.watch; bỏ trống = tất cả). Tắt -> rỗng."""
+    if not risk_cfg.get("enabled", False):
+        return {}
+    watch = set(risk_cfg.get("watch") or [])
+    return {label: g for label, g in dict(risk_cfg["groups"]).items() if not watch or g in watch}
+
+
 def focal_px(image_h: int, vfov_deg: float) -> float:
     return (image_h / 2.0) / math.tan(math.radians(vfov_deg) / 2.0)
 

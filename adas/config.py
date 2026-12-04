@@ -95,7 +95,8 @@ DEFAULTS: dict[str, Any] = {
         },
     },
     "risk": {
-        "enabled": False,               # cảnh báo va chạm – tính năng phụ, bật khi cần
+        "enabled": True,                # cảnh báo vật cản phía trước (người đi bộ, xe…)
+        "watch": ["pedestrian"],        # nhóm được cảnh báo: pedestrian | two_wheeler | vehicle | animal
         "ego_zone": [[0.15, 1.0], [0.44, 0.55], [0.56, 0.55], [0.85, 1.0]],
         "in_path_overlap": 0.3,
         "ttc_warn_s": 3.0,
@@ -178,7 +179,7 @@ DEFAULTS: dict[str, Any] = {
         "volume": 1.0,
         "espeak_voice": "vi",
         "espeak_speed": 150,
-        "player": ["aplay", "-q"],
+        "player": "auto",           # auto: pw-play (PipeWire) -> paplay -> aplay; hoặc tự ghi lệnh
         "cache_dir": "cache/tts",
         "beep": True,
     },
@@ -211,7 +212,9 @@ DEFAULTS: dict[str, Any] = {
         "pi4": {                    # Raspberry Pi 4: CPU chậm hơn Pi 5 khoảng 2–3 lần
             "models": {
                 "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
-                "signs": {"path": "models/signs_416_ncnn_model", "imgsz": 416, "every_n_frames": 3},
+                # ~1 lần suy luận biển/giây -> xác nhận 2 trong 3 lần (3/5 cần ~6 s, xe chạy qua biển trước đó)
+                "signs": {"path": "models/signs_416_ncnn_model", "imgsz": 416, "every_n_frames": 3,
+                          "confirm_hits": 2, "confirm_window": 3},
             },
             "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},
         },

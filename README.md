@@ -12,7 +12,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
 | **Chỉ đường** | **Miễn phí, không cần key**: bản đồ OpenStreetMap + tìm đường OSRM + tìm địa điểm Nominatim, câu hướng dẫn tiếng Việt. Có Google key thì dùng Google Routes API + Maps JavaScript API. Tự tính lại khi đi lệch |
 | **Giọng nói tiếng Việt offline** | Piper TTS `vi_VN-vais1000-medium` (**kèm sẵn**), dự phòng espeak-ng |
 | **Màn hình** | Dashboard React: vòng giới hạn tốc độ lớn + nguồn dữ liệu, danh sách cảnh báo phía trước kèm khoảng cách, điểm cảnh báo trên bản đồ. Chạy được **không cần camera** |
-| Phụ: đèn giao thông, **cảnh báo va chạm** | Va chạm là tính năng phụ, **tắt mặc định** (`risk.enabled: true` để bật) |
+| **Cảnh báo người phía trước**, đèn giao thông | YOLO26n nhận diện người trong vùng làn phía trước, ước lượng khoảng cách và thời gian va chạm → *"Chú ý, có người đi bộ phía trước"*, quá gần thì beep + *"Nguy hiểm! Có người phía trước, phanh ngay!"*. **Bật mặc định** cho người đi bộ (`risk.watch: [pedestrian]`); thêm `vehicle`, `two_wheeler`, `animal` để cảnh báo cả ô tô, xe máy, động vật |
 
 ```text
                   ┌──────────── RoadAlertEngine (5 Hz, theo GPS) ────────────┐
@@ -23,7 +23,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
   camera tự học)  └───────────────▲──────────────────────────────────────────┘
                                   │ biển vừa xác nhận (P.127, DP.127, R.420/421, biển cấm…)
  Camera ──► YOLO biển báo (ROI) ──► SignTracker ──┘  + TỰ HỌC: PointDB.learn(vị trí, hướng)
-        └─► YOLO26n COCO: đèn giao thông (+ va chạm nếu bật)
+        └─► YOLO26n COCO: đèn giao thông + người phía trước (risk.watch)
  Navigator (OSRM miễn phí / Google Routes API) ─────────────────────────────────────► AlertManager
  FastAPI: /ws (trạng thái 5 Hz) · /api/points · /api/points/here · /stream.mjpg ──► Dashboard React
 ```
@@ -70,7 +70,7 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
 | Khác biệt | Pi 4 | Đã xử lý |
 | --- | --- | --- |
 | UART chân 8/10 | `/dev/ttyAMA0` là của **Bluetooth**; chân 8/10 chỉ có mini-UART (`/dev/ttyS0`) | `./install.sh --uart` thêm `enable_uart=1` + `dtoverlay=disable-bt` → GPS ở `/dev/serial0`; `gps.port: auto` tự chọn đúng. Bluetooth onboard bị tắt → dùng loa jack 3.5 mm / USB / HDMI |
-| CPU chậm hơn Pi 5 khoảng 2–3 lần | YOLO đèn giao thông ~90–130 ms/khung (ước tính) | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo chạy 1/3 khung; video lên web 800 px, 10 FPS |
+| CPU chậm hơn Pi 5 khoảng 2–3 lần | Đo trên Pi 4 chạy Raspberry Pi OS **32-bit**: người/xe/đèn ~335 ms, biển báo ~1050 ms mỗi lần, ~2,4 khung/giây | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo bản 416, chạy 1/3 khung, **xác nhận khi thấy 2 trong 3 lần** (thay vì 3/5 – kịp báo trước khi xe chạy qua biển); video lên web 800 px, 10 FPS |
 | Camera | Cáp CSI 15 chân chuẩn | Camera Module 2 / 3 dùng bình thường (`picamera2` / `rpicam`) |
 | Cảnh báo tốc độ, camera phạt nguội, CSDL | Gần như không tốn CPU | Không khác Pi 5 – chạy được cả khi không có camera (`--source none`) |
 
@@ -193,7 +193,7 @@ Cột CSV: `id,type,code,name,lat,lon,heading,value,source,confirmations,confide
 | Chỉ tin biển tự học đã thấy ≥ 2 lần | `road_alerts.learn.min_confirmations_to_warn: 2` |
 | Vùng tìm biển trên ảnh | `models.signs.roi` – biển VN đặt lề phải → mặc định nửa phải/phía trên |
 | Góc nhìn camera | `camera.hfov_deg / vfov_deg` = `auto`: tự tính theo cảm biến (Module 2 ≈ 62×37, Module 3: 66×41 ở khung 16:9) – dùng để ước lượng vị trí biển khi tự học. `camera.full_fov: true` buộc đọc toàn khung cảm biến (mặc định libcamera chọn chế độ cắt giữa ở 1280×720 → góc nhìn hẹp gần một nửa) |
-| Bật cảnh báo va chạm | `risk.enabled: true`, chỉnh `risk.ego_zone` cho khớp làn, `python tools/calibrate_distance.py --real 10` |
+| Cảnh báo người / xe phía trước | Mặc định chỉ người đi bộ: `risk.watch: [pedestrian]`; thêm `vehicle`, `two_wheeler`, `animal` để cảnh báo cả xe, động vật; `risk.enabled: false` để tắt. Chỉnh `risk.ego_zone` cho khớp làn, `python tools/calibrate_distance.py --real 10` |
 
 ---
 
@@ -296,7 +296,7 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 | `gps_monitor` báo "không thấy GPS" | Kiểm tra TX GPS → chân 10, RX → chân 8, GND chung; đã chạy `./install.sh --uart` và reboot chưa (**Pi 4 bắt buộc**, vì `/dev/ttyAMA0` mặc định là Bluetooth) |
 | GPS mãi "chưa fix" (Hz > 0) | Module đã gửi dữ liệu nhưng chưa bắt vệ tinh: ra ngoài trời 1–3 phút, anten không bị che; `python tools/gps_monitor.py --raw` |
 | Cột Hz chỉ ≈ 1 | Module không nhận lệnh cấu hình (không phải u-blox) – vẫn dùng được ở 1 Hz; hoặc tắt `gps.ublox.enabled` |
-| Không có tiếng | Chọn đầu ra âm thanh trên desktop; thử `player: [pw-play]`; cần `piper-tts >= 1.5` |
+| Không có tiếng (YouTube vẫn có tiếng) | Mặc định `voice.player: auto` phát qua PipeWire như trình duyệt; xem dòng `Giọng đọc: …, phát bằng …` và cảnh báo `Không phát được âm thanh…` trong Terminal; chọn đầu ra bằng chuột phải biểu tượng loa trên desktop; giọng Piper cần `piper-tts >= 1.5` |
 | `Routes API lỗi 403` | Chưa bật Routes API / key giới hạn sai / chưa gắn Billing |
 
 ---
