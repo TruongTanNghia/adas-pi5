@@ -51,6 +51,10 @@ DEFAULTS: dict[str, Any] = {
             "speak_unknown": False,
             "catalog": "data/signs_vi.yaml",
         },
+        # Model NCNN chạy bằng ncnn (Pi OS 32-bit): ncnn giữ GIL suốt lúc suy luận -> chạy ở tiến trình riêng
+        # để giao diện, giọng nói, GPS không bị đứng theo từng nhịp (auto = bật trên Linux)
+        "ncnn_process": "auto",
+        "ncnn_threads": "auto",     # auto = số lõi - 1 (chừa 1 lõi cho trình duyệt, âm thanh)
     },
     "speed_limit": {
         "vehicle": "car",               # car | motorbike | heavy | trailer | moped (xem data/speed_rules_vn.yaml)
@@ -206,13 +210,14 @@ DEFAULTS: dict[str, Any] = {
         "stream_fps": 15,
         "jpeg_quality": 70,
         "ws_hz": 5,
+        "smooth_stream": True,      # video theo stream_fps, không chờ nhận diện xong từng khung
     },
     "board": "auto",                # auto | pi5 | pi4 | other – chọn khối profiles.<board> áp thêm
     "profiles": {
         "pi4": {                    # Raspberry Pi 4: CPU chậm hơn Pi 5 khoảng 2–3 lần
             "models": {
                 "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
-                # ~1 lần suy luận biển/giây -> xác nhận 2 trong 3 lần (3/5 cần ~6 s, xe chạy qua biển trước đó)
+                # ~2 s mới có 1 lần suy luận biển -> xác nhận 2 trong 3 lần (~2 s); 3/5 cần >= 4 s, xe đã qua biển
                 "signs": {"path": "models/signs_416_ncnn_model", "imgsz": 416, "every_n_frames": 3,
                           "confirm_hits": 2, "confirm_window": 3},
             },

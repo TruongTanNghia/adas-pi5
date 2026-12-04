@@ -57,7 +57,7 @@ def test_ncnn_detector_finds_bus_and_people():
 def test_make_detector_uses_ncnn_without_ultralytics(monkeypatch):
     pytest.importorskip("ncnn")
     monkeypatch.setitem(sys.modules, "ultralytics", None)        # như Pi OS 32-bit
-    det = make_detector(MODEL, 320, 0.35)
+    det = make_detector(MODEL, 320, 0.35, separate_process=False)   # tiến trình riêng: test_lag_fixes.py
     assert isinstance(det, NcnnDetector) and det.warmup() is None
     with pytest.raises(FileNotFoundError):
         NcnnDetector("models/khong_co_ncnn_model")

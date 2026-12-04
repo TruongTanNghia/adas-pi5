@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import logging
+import sys
+import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -212,10 +215,168 @@ class NcnnDetector:
         return dets
 
 
-def make_detector(path: str, imgsz: int = 640, conf: float = 0.35, iou: float = 0.5):
-    """Ultralytics (Pi OS 64-bit) nếu có; không có (Pi OS 32-bit) thì chạy model NCNN bằng ncnn trực tiếp."""
+def ncnn_threads(setting=None) -> int:
+    """Số luồng CPU cho ncnn. "auto": chừa 1 lõi cho giao diện, âm thanh, trình duyệt (Pi 4 có 4 lõi -> 3);
+    ncnn dùng hết 4 lõi thì chỉ cần trình duyệt chiếm 1 lõi là cả lần suy luận phải chờ."""
+    import os
+
+    if setting not in (None, "", "auto", 0):
+        return max(1, int(setting))
+    n = os.cpu_count() or 4
+    return n - 1 if n >= 4 else n
+
+
+def _ncnn_worker(conn, threads):
+    """Tiến trình con: giữ các model NCNN, nhận (khoá model, ảnh, lớp cần lấy) -> trả danh sách Detection."""
+    import signal
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C dành cho tiến trình chính; con tự thoát khi ống đóng
+    models: dict = {}
+    while True:
+        try:
+            msg = conn.recv()
+        except (EOFError, OSError, KeyboardInterrupt):
+            return
+        if msg is None:
+            return
+        try:
+            if msg[0] == "load":
+                _, key, path, imgsz, conf, iou = msg
+                if key not in models:
+                    models[key] = NcnnDetector(path, imgsz, conf, iou, threads=threads)
+                d = models[key]
+                conn.send((True, {"names": d.names, "imgsz": d.imgsz, "path": d.path}))
+            else:
+                _, key, image, classes = msg
+                d = models[key]
+                d.classes = classes
+                conn.send((True, (d(image), d.last_ms)))
+        except Exception as e:
+            conn.send((False, f"{type(e).__name__}: {e}"))
+
+
+class NcnnProcess:
+    """Một tiến trình con chạy ncnn cho mọi model.
+
+    Bản Python của ncnn giữ GIL suốt lúc suy luận (Pi 4: 0,34 s model đối tượng, 1,05 s model biển báo),
+    nên khi chạy chung tiến trình thì máy chủ web, giọng nói, GPS, camera đều đứng hình theo từng nhịp:
+    giao diện giật, câu nói chờ quá hạn bị bỏ. Chạy ở tiến trình riêng thì tiến trình chính luôn rảnh."""
+
+    _shared = None
+    _shared_lock = threading.Lock()
+
+    def __init__(self, threads: int, start_method: str | None = None):
+        import multiprocessing as mp
+
+        if start_method is None:   # forkserver: tiến trình sạch, không kế thừa luồng/khoá của OpenCV, camera…
+            start_method = "forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn"
+        ctx = mp.get_context(start_method)
+        self._conn, child = ctx.Pipe()
+        self._proc = ctx.Process(target=_ncnn_worker, args=(child, threads), name="ncnn", daemon=True)
+        self._proc.start()
+        child.close()
+        self._lock = threading.Lock()
+        self.threads = threads
+
+    @classmethod
+    def shared(cls, threads: int) -> "NcnnProcess":
+        """Dùng chung một tiến trình (camera mở lại nhiều lần cũng không sinh thêm tiến trình)."""
+        with cls._shared_lock:
+            if cls._shared is None or not cls._shared.alive():
+                cls._shared = cls(threads)
+            return cls._shared
+
+    def alive(self) -> bool:
+        return self._proc.is_alive()
+
+    def call(self, *msg):
+        with self._lock:
+            if not self._proc.is_alive():
+                raise RuntimeError("tiến trình ncnn đã dừng")
+            self._conn.send(msg)
+            while not self._conn.poll(0.5):      # tiến trình con chết giữa chừng -> báo lỗi, không treo
+                if not self._proc.is_alive():
+                    raise RuntimeError(f"tiến trình ncnn đã dừng (mã {self._proc.exitcode})")
+            ok, res = self._conn.recv()
+        if not ok:
+            raise RuntimeError(res)
+        return res
+
+    def close(self):
+        try:
+            with self._lock:
+                self._conn.send(None)
+        except Exception:
+            pass
+        self._proc.join(timeout=2)
+        if self._proc.is_alive():
+            self._proc.terminate()
+
+
+class ProcessNcnnDetector:
+    """Giống NcnnDetector nhưng suy luận ở tiến trình NcnnProcess."""
+
+    def __init__(self, path: str, imgsz: int = 640, conf: float = 0.35, iou: float = 0.5,
+                 classes: list[int] | None = None, worker: NcnnProcess | None = None, threads=None):
+        d = resolve_path(path)
+        if not d or not (d / "model.ncnn.param").exists():
+            raise FileNotFoundError(f"Không tìm thấy model NCNN: {path}")
+        self.worker = worker or NcnnProcess.shared(ncnn_threads(threads))
+        self._key = f"{d}|{imgsz}|{conf}|{iou}"
+        self._load = ("load", self._key, str(d), imgsz, conf, iou)
+        info = self.worker.call(*self._load)
+        self.names: dict[int, str] = info["names"]
+        self.imgsz, self.path = info["imgsz"], info["path"]
+        self.conf, self.iou, self.classes = float(conf), float(iou), classes
+        self.last_ms = 0.0
+        log.info("Model %s chạy ở tiến trình riêng (ncnn, %d luồng) – giao diện, giọng nói không bị chặn",
+                 Path(self.path).name, self.worker.threads)
+
+    def class_ids(self, labels) -> list[int]:
+        wanted = set(labels)
+        return [i for i, n in self.names.items() if n in wanted]
+
+    def warmup(self, shape=(480, 640, 3)) -> None:
+        self(np.zeros(shape, dtype=np.uint8))
+
+    def __call__(self, image: np.ndarray) -> list[Detection]:
+        import cv2
+
+        h, w = image.shape[:2]
+        s = self.imgsz / max(h, w)
+        if s < 0.9:      # thu trước đúng như letterbox (cùng cỡ, cùng nội suy) -> ít dữ liệu qua ống: 2,7 MB -> ~0,2 MB
+            image = cv2.resize(image, (int(round(w * s)), int(round(h * s))), interpolation=cv2.INTER_LINEAR)
+        msg = ("run", self._key, np.ascontiguousarray(image), self.classes)
+        try:
+            dets, self.last_ms = self.worker.call(*msg)
+        except RuntimeError:
+            if self.worker.alive():
+                raise
+            log.warning("Tiến trình ncnn dừng bất ngờ (mã %s) – khởi động lại", self.worker._proc.exitcode)
+            self.worker = NcnnProcess.shared(self.worker.threads)
+            self.worker.call(*self._load)
+            dets, self.last_ms = self.worker.call(*msg)
+        if s < 0.9:
+            dets = [Detection(min(d.x1 / s, w), min(d.y1 / s, h), min(d.x2 / s, w), min(d.y2 / s, h),
+                              d.conf, d.cls_id, d.label, d.extra) for d in dets]
+        return dets
+
+
+def make_detector(path: str, imgsz: int = 640, conf: float = 0.35, iou: float = 0.5,
+                  threads=None, separate_process=None):
+    """Ultralytics (Pi OS 64-bit) nếu có; không có (Pi OS 32-bit) thì chạy model NCNN bằng ncnn trực tiếp,
+    mặc định ở tiến trình riêng trên Linux (separate_process: auto | true | false)."""
     try:
         import ultralytics  # noqa: F401
     except ImportError:
-        return NcnnDetector(path, imgsz, conf, iou)
+        if separate_process in (None, "auto"):
+            separate_process = sys.platform.startswith("linux")
+        if separate_process:
+            try:
+                return ProcessNcnnDetector(path, imgsz, conf, iou, threads=threads)
+            except FileNotFoundError:
+                raise
+            except Exception as e:
+                log.warning("Không chạy được ncnn ở tiến trình riêng (%s) – chạy chung tiến trình", e)
+        return NcnnDetector(path, imgsz, conf, iou, threads=ncnn_threads(threads))
     return YoloDetector(path, imgsz, conf, iou)

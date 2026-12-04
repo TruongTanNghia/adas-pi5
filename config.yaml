@@ -32,6 +32,8 @@ models:
     roi: [0.35, 0.0, 1.0, 0.75]   # chỉ tìm biển ở nửa phải/phía trên (biển VN đặt lề phải)
     confirm_hits: 3     # xuất hiện >= 3 lần trong 5 lần suy luận mới xác nhận
     confirm_window: 5
+  ncnn_process: auto    # Pi OS 32-bit: chạy ncnn ở tiến trình riêng để giao diện, giọng nói không bị giật
+  ncnn_threads: auto    # số lõi CPU cho ncnn; auto = số lõi - 1 (Pi 4: 3)
 
 # ------------------------------------------------------------------
 #  GIỚI HẠN TỐC ĐỘ – ưu tiên: biển P.127 camera > điểm CSDL > mặc định TT 38/2024
@@ -126,6 +128,7 @@ web:
   stream_width: 960     # độ rộng video gửi lên giao diện
   stream_fps: 15
   jpeg_quality: 70
+  smooth_stream: true   # video mượt theo stream_fps, khung nhận diện vẽ lên khi có kết quả mới
 
 # ------------------------------------------------------------------
 #  THEO LOẠI MÁY – tự nhận Pi 4 / Pi 5, áp thêm khối profiles.<loại> lên trên các mục ở trên
@@ -136,5 +139,5 @@ profiles:
     models:
       objects: {path: models/yolo26n_320_ncnn_model, imgsz: 320}   # model đèn giao thông xuất sẵn ở 320
       signs: {path: models/signs_416_ncnn_model, imgsz: 416, every_n_frames: 3,   # biển báo bản 416, 1/3 khung
-              confirm_hits: 2, confirm_window: 3}   # ~1 lần suy luận/giây -> xác nhận 2 trong 3 lần
+              confirm_hits: 2, confirm_window: 3}   # ~2 s/lần suy luận biển -> xác nhận 2 trong 3 lần
     web: {stream_width: 800, stream_fps: 10, jpeg_quality: 65}

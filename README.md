@@ -136,7 +136,7 @@ Màn hình **luôn** hiện một giới hạn và nguồn của nó:
 
 | Nguồn | Hiển thị | Khi nào |
 | --- | --- | --- |
-| Camera | `Biển P.127 · camera` | Model biển báo vừa xác nhận biển tốc độ (≥ 3/5 lần suy luận) |
+| Camera | `Biển P.127 · camera` | Model biển báo vừa xác nhận biển tốc độ (≥ 3/5 lần suy luận; Pi 4: 2/3) |
 | CSDL | `CSDL · OpenStreetMap` / `camera tự học` / `nhập tay` | Xe vừa **đi qua** một điểm biển tốc độ đúng chiều |
 | Mặc định | `Mặc định TT 38/2024` – *Trong khu đông dân cư · đường hai chiều · ô tô* | Không có hai nguồn trên |
 
@@ -297,6 +297,9 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 | GPS mãi "chưa fix" (Hz > 0) | Module đã gửi dữ liệu nhưng chưa bắt vệ tinh: ra ngoài trời 1–3 phút, anten không bị che; `python tools/gps_monitor.py --raw` |
 | Cột Hz chỉ ≈ 1 | Module không nhận lệnh cấu hình (không phải u-blox) – vẫn dùng được ở 1 Hz; hoặc tắt `gps.ublox.enabled` |
 | Không có tiếng (YouTube vẫn có tiếng) | Mặc định `voice.player: auto` phát qua PipeWire như trình duyệt; xem dòng `Giọng đọc: …, phát bằng …` và cảnh báo `Không phát được âm thanh…` trong Terminal; chọn đầu ra bằng chuột phải biểu tượng loa trên desktop; giọng Piper cần `piper-tts >= 1.5` |
+| Giao diện giật, câu cảnh báo bị mất (Pi 4) | Bản mới chạy AI ở **tiến trình riêng** (`models.ncnn_process: auto`) – Terminal có dòng `Model … chạy ở tiến trình riêng`; video lên giao diện theo `web.stream_fps`, khung nhận diện vẽ lên khi có kết quả (`AI 2.4/s` trên video là số lần nhận diện mỗi giây). Nếu lỗi tiến trình riêng: đặt `ncnn_process: false` |
+| Tìm đường báo "Chưa có tín hiệu GPS" | Ở trong nhà GPS chưa fix nên chưa biết vị trí xe: đặt anten ngoài trời/sát cửa sổ. Đã từng có fix thì dùng vị trí GPS thật cuối cùng (`data/last_position.json`). Thử trong nhà: `./run.sh --gps sim` |
+| Tìm đường báo "Không kết nối được máy chủ bản đồ" | Pi chưa có Internet (Wi-Fi / 4G), lỗi DNS hoặc giờ hệ thống sai: thử `ping -c 3 nominatim.openstreetmap.org` và `date`; dòng `Tìm đường thất bại: …` trong Terminal có chi tiết |
 | `Routes API lỗi 403` | Chưa bật Routes API / key giới hạn sai / chưa gắn Billing |
 
 ---

@@ -60,7 +60,8 @@ def draw_hud(img: np.ndarray, *, zone_px, tracks, sign_boxes, sign_roi_px, light
     if top_level >= 3 and blink:
         cv2.rectangle(img, (0, 0), (W - 1, H - 1), LEVEL_COLORS[3], 14)
 
-    info = f"{fps:4.1f} FPS | " + " ".join(f"{k}:{v:.0f}ms" for k, v in infer_ms.items())
+    # số lần nhận diện mỗi giây (video gửi lên giao diện chạy riêng, mượt hơn con số này)
+    info = f"AI {fps:4.1f}/s | " + " ".join(f"{k}:{v:.0f}ms" for k, v in infer_ms.items())
     cv2.putText(img, info, (10, H - 12), FONT, 0.55, (0, 0, 0), 3, cv2.LINE_AA)
     cv2.putText(img, info, (10, H - 12), FONT, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
     return img

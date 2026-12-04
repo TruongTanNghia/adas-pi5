@@ -115,6 +115,14 @@ def pick_player(player=None) -> tuple[list[str], dict | None]:
     return ["aplay", "-q"], None
 
 
+def wav_seconds(path: Path, default: float = 10.0) -> float:
+    try:
+        with wave.open(str(path), "rb") as wf:
+            return wf.getnframes() / float(wf.getframerate() or 1)
+    except Exception:
+        return default
+
+
 def write_beep(path: Path, freq=1000.0, dur=0.12, gap=0.06, repeats=2, rate=22050):
     frames = bytearray()
     for r in range(repeats):
@@ -204,11 +212,17 @@ class Speaker(threading.Thread):
                                                  stderr=subprocess.PIPE, env=self._env)
             self._playing_prio = prio
         err = b""
+        limit = wav_seconds(path) + 5.0      # trình phát treo (không mở được loa) -> không chặn các câu sau
         try:
-            _, err = proc.communicate(timeout=30)
+            _, err = proc.communicate(timeout=limit)
         except subprocess.TimeoutExpired:
             self._kill()
             proc.wait()
+            msg = f"treo quá {limit:.0f} s"
+            if msg not in self._errors_seen:
+                self._errors_seen.add(msg)
+                log.warning("Trình phát '%s' %s – đã dừng để đọc câu tiếp; kiểm tra đầu ra âm thanh",
+                            self.player[0], msg)
         finally:
             with self._plock:
                 self._proc, self._playing_prio = None, None

@@ -4,6 +4,7 @@ Biển vừa xác nhận được chuyển cho RoadAlertEngine: cập nhật gi�
 """
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
@@ -34,6 +35,14 @@ class VisionPipeline(threading.Thread):
         self._writer = None
         self._running = True
         self.frames_done = 0
+        # Video mượt: luồng "stream" lấy khung mới nhất của camera theo web.stream_fps và vẽ kết quả nhận diện
+        # gần nhất lên đó, thay vì chỉ gửi khung vừa nhận diện xong (Pi 4: ~2 khung/giây -> video giật).
+        # Video file chạy offline thì khung nào cũng phải qua nhận diện -> giữ cách cũ.
+        wcfg = cfg["web"]
+        self.smooth_stream = bool(wcfg.get("enabled", True) and wcfg.get("smooth_stream", True)
+                                  and getattr(getattr(camera, "source", None), "realtime", True))
+        self._overlay: dict | None = None
+        self._olock = threading.Lock()
 
         rcfg = cfg["risk"]
         self.groups: dict[str, str] = watched_groups(rcfg)   # vd. chỉ "person" khi risk.watch: [pedestrian]
@@ -81,7 +90,9 @@ class VisionPipeline(threading.Thread):
 
     def _detector(self, mcfg: dict):
         try:
-            return make_detector(mcfg["path"], mcfg["imgsz"], mcfg["conf"], mcfg.get("iou", 0.5))
+            m = self.cfg["models"]
+            return make_detector(mcfg["path"], mcfg["imgsz"], mcfg["conf"], mcfg.get("iou", 0.5),
+                                 threads=m.get("ncnn_threads"), separate_process=m.get("ncnn_process"))
         except ImportError as e:      # thiếu cả ultralytics lẫn ncnn
             self.ai_error = f"thiếu thư viện {e.name or e}"
         except Exception as e:
@@ -136,6 +147,8 @@ class VisionPipeline(threading.Thread):
                 self.sign_det.warmup()
         except Exception as e:
             log.warning("Warmup lỗi: %s", e)
+        if self.smooth_stream:
+            threading.Thread(target=self._stream_loop, name="stream", daemon=True).start()
 
         while self._running:
             seq, frame, ts = self.camera.read(seq, timeout=1.0)
@@ -175,10 +188,18 @@ class VisionPipeline(threading.Thread):
                 infer["obj"] = self.obj_det.last_ms
             if self.sign_det:
                 infer["sign"] = self.sign_det.last_ms
-            draw_hud(frame, zone_px=self.risk.zone_px(W, H) if self.collision else None, tracks=tracks,
-                     sign_boxes=self.signs.boxes(ts), sign_roi_px=roi_px, lights=light_boxes,
-                     top_level=top, fps=fps, infer_ms=infer, blink=(frame_i // 3) % 2 == 0)
-            self._publish(frame, hazards, top, light or state, fps, infer)
+            overlay = dict(zone_px=self.risk.zone_px(W, H) if self.collision else None,
+                           tracks=[copy.copy(t) for t in tracks], sign_boxes=self.signs.boxes(ts),
+                           sign_roi_px=roi_px, lights=light_boxes, top_level=top, fps=fps, infer_ms=infer)
+            img = None
+            if self.smooth_stream:
+                with self._olock:
+                    self._overlay = overlay
+                if self.record_path or self.show_window:
+                    img = draw_hud(frame.copy(), **overlay, blink=(frame_i // 3) % 2 == 0)
+            else:
+                img = draw_hud(frame, **overlay, blink=(frame_i // 3) % 2 == 0)
+            self._publish(img, hazards, top, light or state, fps, infer)
 
             now = time.perf_counter()
             dt = now - t_prev
@@ -190,26 +211,51 @@ class VisionPipeline(threading.Thread):
                 break
         self._close()
 
-    def _publish(self, frame, hazards, top, light, fps, infer):
+    def _stream_loop(self):
+        """Gửi video lên giao diện theo stream_fps, độc lập với tốc độ nhận diện."""
+        period = 1.0 / max(1, int(self.cfg["web"].get("stream_fps", 15)))
+        seq, n = -1, 0
+        while self._running:
+            t0 = time.monotonic()
+            seq, frame, _ = self.camera.read(seq, timeout=1.0)
+            if frame is None:
+                continue
+            n += 1
+            with self._olock:
+                ov = self._overlay
+            img = frame.copy()
+            if ov:
+                draw_hud(img, **ov, blink=(n // 3) % 2 == 0)
+            try:
+                self._send_jpeg(img)
+            except Exception as e:
+                log.debug("stream lỗi: %s", e)
+            time.sleep(max(0.0, period - (time.monotonic() - t0)))
+
+    def _send_jpeg(self, frame):
         wcfg = self.cfg["web"]
-        if self.record_path:
+        sw = int(wcfg.get("stream_width", 960))
+        out = frame
+        if frame.shape[1] > sw:
+            out = cv2.resize(frame, (sw, int(frame.shape[0] * sw / frame.shape[1])), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, int(wcfg.get("jpeg_quality", 70))])
+        if ok:
+            self.state.set_jpeg(buf.tobytes())
+
+    def _publish(self, frame, hazards, top, light, fps, infer):
+        """frame: khung đã vẽ HUD (None khi luồng stream lo phần video và không ghi/hiện cửa sổ)."""
+        wcfg = self.cfg["web"]
+        if frame is not None and self.record_path:
             if self._writer is None:
                 h, w = frame.shape[:2]
                 self._writer = cv2.VideoWriter(self.record_path, cv2.VideoWriter_fourcc(*"mp4v"), 15, (w, h))
             self._writer.write(frame)
-        if self.show_window:
+        if frame is not None and self.show_window:
             cv2.imshow("ADAS Pi5", frame)
             if cv2.waitKey(1) & 0xFF in (27, ord("q")):
                 self._running = False
-        if wcfg.get("enabled", True):
-            sw = int(wcfg.get("stream_width", 960))
-            out = frame
-            if frame.shape[1] > sw:
-                out = cv2.resize(frame, (sw, int(frame.shape[0] * sw / frame.shape[1])),
-                                 interpolation=cv2.INTER_AREA)
-            ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, int(wcfg.get("jpeg_quality", 70))])
-            if ok:
-                self.state.set_jpeg(buf.tobytes())
+        if frame is not None and wcfg.get("enabled", True) and not self.smooth_stream:
+            self._send_jpeg(frame)
         self.state.set_vision({
             "fps": round(fps, 1),
             "camera_fps": round(getattr(self.camera, "fps", 0.0), 1),

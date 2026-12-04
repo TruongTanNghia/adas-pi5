@@ -21,6 +21,21 @@ from .vi_text import distance_phrase, duration_phrase, first_line, lower_first
 
 log = logging.getLogger(__name__)
 
+NO_GPS = ("Chưa có tín hiệu GPS nên chưa biết xe đang ở đâu để tìm đường. Đặt ăng-ten GPS ngoài trời hoặc sát "
+          "cửa sổ (lần đầu có thể mất vài phút). Muốn thử chỉ đường trong nhà: chạy ./run.sh --gps sim")
+
+
+def nav_error(e: Exception) -> str:
+    """Lỗi mạng của requests (mất mạng, DNS, hết giờ, SSL) -> câu dễ hiểu; lỗi khác giữ nguyên."""
+    try:
+        from requests.exceptions import RequestException
+    except ImportError:
+        return str(e)
+    if isinstance(e, RequestException):
+        return ("Không kết nối được máy chủ bản đồ để tìm đường – kiểm tra Internet của Pi (Wi-Fi / 4G) và giờ "
+                f"hệ thống rồi thử lại ({type(e).__name__})")
+    return str(e)
+
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 FIELD_MASK = ",".join([
     "routes.distanceMeters",
@@ -317,6 +332,10 @@ class Navigator:
         self._rerouting = False
         self._running = True
         self._thread = threading.Thread(target=self._loop, name="nav", daemon=True)
+        # vị trí GPS thật cuối cùng: trong nhà / hầm xe mất GPS vẫn tìm đường được từ chỗ xe đỗ
+        self._pos_file = resolve_path(nav_cfg.get("last_position_file") or "data/last_position.json")
+        self.last_pos: LatLon | None = self._load_last_pos()
+        self._pos_saved: tuple[float, LatLon] | None = None
 
     # ---------- vòng lặp ----------
     def start(self):
@@ -329,10 +348,37 @@ class Navigator:
     def _loop(self):
         while self._running:
             try:
-                self.tick()
+                fix = self.gps.latest()
+                self.remember(fix)
+                self.tick(fix)
             except Exception:
                 log.exception("Lỗi navigation tick")
             time.sleep(0.5)
+
+    def _load_last_pos(self) -> LatLon | None:
+        try:
+            d = json.loads(self._pos_file.read_text(encoding="utf-8"))
+            return float(d["lat"]), float(d["lon"])
+        except Exception:
+            return None
+
+    def remember(self, fix, now: float | None = None) -> None:
+        """Ghi lại vị trí GPS thật (không ghi GPS mô phỏng); lưu ra tệp khi đi xa hơn 30 m, tối đa 30 s/lần."""
+        if not fix.valid or fix.source != "serial":
+            return
+        now = time.monotonic() if now is None else now
+        pos = (fix.lat, fix.lon)
+        self.last_pos = pos
+        last = self._pos_saved
+        if last is None or (now - last[0] >= 30 and haversine_m(*last[1], *pos) > 30):
+            try:
+                self._pos_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._pos_file.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"lat": pos[0], "lon": pos[1], "time": time.time()}), encoding="utf-8")
+                tmp.replace(self._pos_file)
+                self._pos_saved = (now, pos)
+            except OSError as e:
+                log.debug("Không lưu được vị trí cuối: %s", e)
 
     def _say(self, key, text, priority=3, ttl=6.0, level="info"):
         if self.alerts and text:
@@ -378,15 +424,20 @@ class Navigator:
             else:
                 if self.provider == "none":
                     raise RuntimeError("Chưa cấu hình dịch vụ chỉ đường – chỉ chạy được tuyến demo")
-                if not fix.valid:
-                    raise RuntimeError("Chưa có tín hiệu GPS – chưa thể tìm đường")
-                heading = fix.heading if fix.speed_kmh > 5 else None
-                route, dest_key = self._compute((fix.lat, fix.lon), destination, heading, label)
+                if fix.valid:
+                    origin, heading = (fix.lat, fix.lon), (fix.heading if fix.speed_kmh > 5 else None)
+                elif self.last_pos is not None:
+                    origin, heading = self.last_pos, None
+                    log.info("Chưa có GPS – tìm đường từ vị trí cuối cùng đã biết %.5f, %.5f", *origin)
+                else:
+                    raise RuntimeError(NO_GPS)
+                route, dest_key = self._compute(origin, destination, heading, label)
         except Exception as e:
+            msg = nav_error(e)
             with self._lock:
-                self.state = NavState(status="error", message=str(e))
+                self.state = NavState(status="error", message=msg)
             log.warning("Tìm đường thất bại: %s", e)
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": msg}
         self._activate(route, dest_key)
         km = distance_phrase(route.length_m)
         self._say("nav:start", f"Bắt đầu dẫn đường. Quãng đường {km}, khoảng {duration_phrase(route.duration_s or route.length_m / 8.0)}.",
