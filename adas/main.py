@@ -156,6 +156,9 @@ def main(argv=None):
     nav = Navigator(cfg["navigation"], gps, alerts).start()
     if getattr(gps, "source", "") == "sim":
         gps.route_provider = nav.route_for_sim
+        if nav.last_pos and not args.demo_route:   # thử trong nhà: xe giả lập đứng ở chỗ GPS thật bắt được lần cuối
+            gps.move_to(*nav.last_pos)
+            log.info("GPS giả lập bắt đầu tại vị trí GPS thật cuối cùng %.5f, %.5f", *nav.last_pos)
 
     # ---- cảnh báo giao thông: CSDL điểm + giới hạn tốc độ (chạy cả khi không có camera) ----
     db = open_point_db(cfg, args.demo_route, args.db)

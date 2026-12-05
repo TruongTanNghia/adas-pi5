@@ -300,6 +300,7 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 | Giao diện giật, câu cảnh báo bị mất (Pi 4) | Bản mới chạy AI ở **tiến trình riêng** (`models.ncnn_process: auto`) – Terminal có dòng `Model … chạy ở tiến trình riêng`; video lên giao diện theo `web.stream_fps`, khung nhận diện vẽ lên khi có kết quả (`AI 2.4/s` trên video là số lần nhận diện mỗi giây). Nếu lỗi tiến trình riêng: đặt `ncnn_process: false` |
 | Tìm đường báo "Chưa có tín hiệu GPS" | Ở trong nhà GPS chưa fix nên chưa biết vị trí xe: đặt anten ngoài trời/sát cửa sổ. Đã từng có fix thì dùng vị trí GPS thật cuối cùng (`data/last_position.json`). Thử trong nhà: `./run.sh --gps sim` |
 | Tìm đường báo "Không kết nối được máy chủ bản đồ" | Pi chưa có Internet (Wi-Fi / 4G), lỗi DNS hoặc giờ hệ thống sai: thử `ping -c 3 nominatim.openstreetmap.org` và `date`; dòng `Tìm đường thất bại: …` trong Terminal có chi tiết |
+| Chạy `--gps sim` thấy 9 vệ tinh, vị trí luôn ở Quận 1 | Đó là GPS **giả lập** để thử trong nhà (số vệ tinh giả, vị trí `gps.sim_start`). Khi GPS thật đã từng bắt được vệ tinh, xe giả lập bắt đầu ở vị trí thật cuối cùng. Dùng thật: `./run.sh` (không `--gps sim`), anten ngoài trời |
 | `Routes API lỗi 403` | Chưa bật Routes API / key giới hạn sai / chưa gắn Billing |
 
 ---

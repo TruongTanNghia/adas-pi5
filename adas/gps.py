@@ -335,6 +335,12 @@ class SimGps(BaseGps):
     def stop(self):
         self._running = False
 
+    def move_to(self, lat: float, lon: float):
+        """Đặt xe giả lập ở vị trí khác (vd vị trí GPS thật cuối cùng thay cho sim_start)."""
+        self.pos = (float(lat), float(lon))
+        with self._lock:
+            self._fix = replace(self._fix, lat=self.pos[0], lon=self.pos[1], ts=time.monotonic())
+
     def set_speed(self, kmh: float):
         self.speed_target = max(0.0, float(kmh))
 
@@ -344,7 +350,8 @@ class SimGps(BaseGps):
         while self._running:
             time.sleep(dt)
             route = self.route_provider() if self.route_provider else None
-            speed = 0.0 if self.paused else self.speed_target
+            # tab Camera dừng xe giả lập (không báo quá tốc độ giả); đang dẫn đường thật thì xe vẫn chạy theo tuyến
+            speed = 0.0 if self.paused and not route else self.speed_target
             lat, lon = self.pos
             if route:
                 ver, pts, cum = route

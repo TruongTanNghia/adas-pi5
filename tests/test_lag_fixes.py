@@ -170,6 +170,69 @@ def test_hung_player_is_stopped(tmp_path, caplog, monkeypatch):
     assert any("treo" in r.getMessage() for r in caplog.records)
 
 
+def _silent_wav(path, sec):
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\0\0" * int(8000 * sec))
+    return path
+
+
+def test_safety_warning_interrupts_navigation_speech(tmp_path):
+    """Khách: "bấm chỉ đường thì mất tiếng cảnh báo" – câu dẫn đường 3 s đang đọc, cảnh báo người đi bộ chỉ sống
+    2,5 s nên trước đây bị bỏ. Giờ cảnh báo cắt ngang, câu dẫn đường được đọc lại sau."""
+    nav_text, ped_text = "Sau ba trăm mét, rẽ phải vào Lê Lợi", "Chú ý, có người đi bộ phía trước"
+    wavs = {nav_text: _silent_wav(tmp_path / "nav.wav", 3.0), ped_text: _silent_wav(tmp_path / "ped.wav", 0.5)}
+    player = [sys.executable, "-c",
+              "import sys,time,wave; w=wave.open(sys.argv[1]); time.sleep(w.getnframes()/w.getframerate())"]
+    sp = tts.Speaker({"engine": "none", "player": player, "cache_dir": str(tmp_path / "c"), "beep": False})
+    sp._render = wavs.get
+    played, orig = [], sp._play
+    sp._play = lambda path, prio: (played.append((path.stem, time.monotonic() - t0)), orig(path, prio))
+    sp.start()
+    t0 = time.monotonic()
+    sp.say(nav_text, priority=3, ttl=10)
+    time.sleep(0.4)
+    sp.say(ped_text, priority=1, ttl=2.5)
+    deadline = time.monotonic() + 8
+    while len(played) < 3 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    sp.stop()
+    assert [n for n, _ in played] == ["nav", "ped", "nav"]          # cảnh báo chen vào, dẫn đường đọc lại
+    assert played[1][1] < 1.5                                       # đọc ngay, không chờ hết câu 3 s
+    # câu cùng mức hoặc kém gấp hơn thì không cắt ngang
+    sp2 = tts.Speaker({"engine": "none", "player": player, "cache_dir": str(tmp_path / "c2")})
+    sp2._proc, sp2._playing_prio = object(), 1
+    sp2._kill = lambda: pytest.fail("không được cắt câu ưu tiên 1")
+    sp2.say("Biển giới hạn tốc độ", priority=4)
+    sp2.say(ped_text, priority=1)
+
+
+def test_sim_car_drives_route_in_camera_tab_and_starts_at_last_fix():
+    from adas.geo import haversine_m
+    from adas.gps import SimGps
+
+    g = SimGps((10.77985, 106.699), speed_kmh=36, hz=50)
+    g.move_to(21.0285, 105.8542)                                    # vị trí GPS thật cuối cùng (Hà Nội)
+    assert (g.latest().lat, g.latest().lon) == (21.0285, 105.8542)
+    pts = [(21.0285, 105.8542), (21.0385, 105.8542)]
+    route = [None]
+    g.route_provider = lambda: route[0]
+    g.paused = True                                                 # tab Camera
+    g.start()
+    try:
+        time.sleep(0.3)
+        assert g.latest().speed_kmh == 0                            # chưa dẫn đường: xe đứng yên
+        route[0] = (1, pts, [0.0, haversine_m(*pts[0], *pts[1])])
+        time.sleep(0.6)
+        f = g.latest()
+        assert f.speed_kmh == 36 and f.lat > 21.0285                # dẫn đường: xe chạy theo tuyến cả ở tab Camera
+    finally:
+        g.stop()
+
+
 # ---------------- chỉ đường khi mất GPS ----------------
 class FakeGps:
     def __init__(self, fix):

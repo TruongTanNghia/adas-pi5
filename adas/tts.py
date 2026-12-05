@@ -1,6 +1,7 @@
 """Giọng nói tiếng Việt offline: Piper (tự nhiên) -> espeak-ng (dự phòng) -> chỉ ghi log.
 
-- Hàng đợi ưu tiên: cảnh báo nguy hiểm (priority 0) cắt ngang câu đang đọc.
+- Hàng đợi ưu tiên: cảnh báo an toàn (priority 0–1: nguy hiểm, người phía trước, quá tốc độ nhiều) cắt ngang câu
+  kém gấp hơn đang đọc (dẫn đường, mốc 500 m…); câu bị cắt được đọc lại ngay sau nếu còn hạn.
 - Câu quá hạn (ttl) bị bỏ – không đọc "rẽ trái" khi đã qua ngã rẽ.
 - Bộ đệm WAV theo nội dung câu: câu cố định chỉ tổng hợp một lần.
 """
@@ -24,6 +25,9 @@ from pathlib import Path
 from .config import resolve_path
 
 log = logging.getLogger(__name__)
+
+
+URGENT = 1   # priority <= URGENT: cảnh báo an toàn, được cắt ngang câu kém gấp hơn
 
 
 @dataclass(order=True)
@@ -159,6 +163,7 @@ class Speaker(threading.Thread):
         self._seq = itertools.count()
         self._proc: subprocess.Popen | None = None
         self._playing_prio: int | None = None
+        self._preempted = False       # câu đang đọc bị cảnh báo gấp hơn cắt ngang -> đọc lại sau
         self._plock = threading.Lock()
         self._running = True
         self.history: list[tuple[float, str]] = []
@@ -172,7 +177,10 @@ class Speaker(threading.Thread):
             return
         self.q.put(Utterance(priority, next(self._seq), text, time.monotonic() + ttl, beep))
         with self._plock:
-            if priority == 0 and self._proc and self._playing_prio not in (None, 0):
+            # cảnh báo an toàn không chờ câu dẫn đường 3–4 s đọc xong: nó chỉ sống 2–2,5 s, chờ là bị bỏ
+            if (priority <= URGENT and self._proc and self._playing_prio is not None
+                    and self._playing_prio > priority):
+                self._preempted = True
                 self._kill()
 
     def prewarm(self, texts) -> None:
@@ -258,10 +266,13 @@ class Speaker(threading.Thread):
             if head is not None and head.priority < u.priority and time.monotonic() < u.expires:
                 self.q.put(u)
                 continue
+            self._preempted = False
             if u.beep and self.cfg.get("beep", True):
                 self._play(self.beep_path, u.priority)
-            if wav:
+            if wav and not self._preempted:
                 self._play(wav, u.priority)
+            if self._preempted and self._running and time.monotonic() < u.expires:
+                self.q.put(u)                     # bị cắt ngang -> đọc lại sau câu gấp hơn
 
     def stop(self):
         self._running = False
