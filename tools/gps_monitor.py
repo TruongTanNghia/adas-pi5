@@ -8,6 +8,8 @@
 
 Lần đầu bật ngoài trời, module cần 30 giây – vài phút để bắt vệ tinh (đèn PPS trên module nhấp nháy = đã fix).
 Cột "Hz" là số vị trí mới nhận được mỗi giây: ~1 khi chưa cấu hình, ~5 sau khi cấu hình.
+"vệ tinh dùng/thấy": thấy dưới 4 hoặc dùng 0 -> anten chưa nhìn thấy trời (trong nhà), đưa ra ngoài trời.
+"câu lỗi" tăng liên tục -> dây/UART nhiễu hoặc console Linux còn bật trên cổng serial (./install.sh --uart rồi reboot).
 """
 import argparse
 import sys
@@ -53,7 +55,8 @@ def main():
         f = gps.latest()
         state = "FIX" if f.valid else ("chưa fix" if f.rate_hz else gps.status)
         print(f"\r[{state:10s}] {f.port:<22s} {f.rate_hz:4.1f} Hz  {f.lat:.6f}, {f.lon:.6f}  {f.speed_kmh:5.1f} km/h  "
-              f"hướng {f.heading or 0:5.1f}°  vệ tinh {f.sats:2d}  hdop {f.hdop or 0:.1f}   ", end="", flush=True)
+              f"hướng {f.heading or 0:5.1f}°  vệ tinh dùng {f.sats:2d}/thấy {f.sats_view:2d}  hdop {f.hdop or 0:.1f}  "
+              f"câu lỗi {gps.bad_lines}   ", end="", flush=True)
         time.sleep(0.5)
 
 

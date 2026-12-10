@@ -83,7 +83,8 @@ class VisionPipeline(threading.Thread):
 
         self.catalog = SignCatalog(resolve_path(scfg["catalog"]))
         self.signs = SignTracker(self.catalog, scfg["confirm_hits"], scfg["confirm_window"],
-                                 scfg["hold_s"], scfg["repeat_s"])
+                                 scfg["hold_s"], scfg["repeat_s"], low_speed_kmh=scfg.get("low_speed_kmh", 30),
+                                 low_speed_min_conf=scfg.get("low_speed_min_conf", 0.8))
         tl = cfg["traffic_light"]
         self.tl_cfg = tl
         self.light_tracker = LightStateTracker(tl["confirm_frames"])

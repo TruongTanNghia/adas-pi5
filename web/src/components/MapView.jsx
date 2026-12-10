@@ -3,6 +3,29 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { AddCameraButton, PointIcon } from "./Road.jsx";
 
+const HCM = [10.7769, 106.7009];   // tâm bản đồ khi chưa từng có vị trí GPS nào
+const okPos = (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
+  Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180 && !(Math.abs(p[0]) < 1e-6 && Math.abs(p[1]) < 1e-6);
+/** Vị trí GPS đang bắt được; null khi chưa fix hoặc tọa độ vô lý (không vẽ xe ở chỗ sai). */
+const livePos = (gps) => (gps?.valid && okPos([gps.lat, gps.lon]) ? [gps.lat, gps.lon] : null);
+/** Vị trí GPS thật cuối cùng đã biết (máy chủ gửi kèm khi chưa fix). */
+const lastPos = (gps) => (okPos(gps?.last) ? gps.last : null);
+
+/** Ghi chú trên bản đồ khi vị trí đang thấy KHÔNG phải vị trí GPS thật hiện tại. */
+function GpsNote({ gps }) {
+  if (!gps || gps.source === "none") return null;
+  if (gps.source === "sim") return <div className="map-gps-note sim">GPS giả lập – không phải vị trí thật của xe</div>;
+  if (livePos(gps)) return null;
+  const seen = gps.sats_view ? `Module đang thấy ${gps.sats_view} vệ tinh, ` : "Chưa thấy vệ tinh nào, ";
+  return (
+    <div className="map-gps-note">
+      <b>Chưa bắt được vị trí GPS</b>
+      <span>{seen}cần tối thiểu 4 vệ tinh. Đưa anten GPS ra ngoài trời hoặc sát kính xe; lần đầu có thể mất 1–5 phút.</span>
+      {lastPos(gps) && <span>Mũi tên xám: vị trí GPS cuối cùng đã biết.</span>}
+    </div>
+  );
+}
+
 // biểu tượng điểm cảnh báo trên Google Maps (HTML thuần cho AdvancedMarkerElement)
 const MARK = {
   speed_camera: ["📷", "#e11d48"], traffic_camera: ["🎥", "#2563eb"], school: ["🏫", "#f59e0b"],
@@ -62,7 +85,8 @@ function GoogleMap({ apiKey, mapId, route, gps, nav, follow, points }) {
         if (cancelled) return;
         const { Map } = await google.maps.importLibrary("maps");
         const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
-        const center = gps?.valid ? { lat: gps.lat, lng: gps.lon } : { lat: 10.7769, lng: 106.7009 };
+        const c0 = livePos(gps) || lastPos(gps) || HCM;
+        const center = { lat: c0[0], lng: c0[1] };
         const map = new Map(box.current, {
           center, zoom: 16, mapId: mapId || "DEMO_MAP_ID", disableDefaultUI: true,
           gestureHandling: "greedy", clickableIcons: false, tilt: 45,
@@ -127,7 +151,7 @@ function GoogleMap({ apiKey, mapId, route, gps, nav, follow, points }) {
   // vị trí xe + bám theo
   useEffect(() => {
     const { map, car } = g.current;
-    if (!ready || !map || !gps?.valid) return;
+    if (!ready || !map || !livePos(gps)) return;
     const pos = nav?.snapped && nav.status === "navigating"
       ? { lat: nav.snapped[0], lng: nav.snapped[1] }
       : { lat: gps.lat, lng: gps.lon };
@@ -164,7 +188,7 @@ function OsmMap({ tilesUrl, route, gps, nav, follow, points, onUserMove }) {
   const [tileErr, setTileErr] = useState(false);
 
   useEffect(() => {
-    const center = gps?.valid ? [gps.lat, gps.lon] : [10.7769, 106.7009];
+    const center = livePos(gps) || lastPos(gps) || HCM;
     const map = L.map(box.current, { zoomControl: false }).setView(center, 16);
     map.attributionControl.setPrefix(false);
     let loaded = 0;
@@ -242,16 +266,25 @@ function OsmMap({ tilesUrl, route, gps, nav, follow, points, onUserMove }) {
     }
   }, [ready, points]);
 
-  // vị trí xe + bám theo (Leaflet không xoay bản đồ -> xoay mũi tên theo hướng xe)
+  // vị trí xe + bám theo (Leaflet không xoay bản đồ -> xoay mũi tên theo hướng xe).
+  // Chưa fix: mũi tên xám ở vị trí GPS thật cuối cùng; chưa từng có vị trí: ẩn mũi tên (không vẽ xe ở chỗ sai)
+  const live = livePos(gps);
+  const last = live ? null : lastPos(gps);
   useEffect(() => {
     const { map, car } = g.current;
-    if (!ready || !map || !gps?.valid) return;
-    const pos = nav?.snapped && nav.status === "navigating" ? nav.snapped : [gps.lat, gps.lon];
+    if (!ready || !map) return;
+    const snapped = live && nav?.status === "navigating" && okPos(nav?.snapped) ? nav.snapped : null;
+    const pos = snapped || live || last;
+    car.setOpacity(pos ? 1 : 0);
+    if (!pos) return;
     car.setLatLng(pos);
     const el = car.getElement()?.querySelector(".car-arrow");
-    if (el) el.style.transform = `rotate(${gps.heading ?? 0}deg)`;
-    if (follow) map.setView(pos, gps.speed_kmh > 50 ? 16 : 17, { animate: true });
-  }, [ready, gps?.lat, gps?.lon, gps?.heading, follow, nav?.snapped]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (el) {
+      el.style.transform = `rotate(${live ? gps.heading ?? 0 : 0}deg)`;
+      el.classList.toggle("stale", !live);
+    }
+    if (follow) map.setView(pos, live && gps.speed_kmh > 50 ? 16 : 17, { animate: true });
+  }, [ready, live?.[0], live?.[1], last?.[0], last?.[1], gps?.heading, follow, nav?.snapped]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // tắt "bám xe" -> xem toàn tuyến
   useEffect(() => {
@@ -271,7 +304,7 @@ function FallbackMap({ route, gps, nav, points }) {
   const view = useMemo(() => {
     const pts = route?.path || [];
     const all = [...pts];
-    if (gps?.valid) all.push([gps.lat, gps.lon]);
+    if (livePos(gps)) all.push(livePos(gps));
     if (!all.length) return null;
     const lat0 = all.reduce((s, p) => s + p[0], 0) / all.length;
     const kx = Math.cos((lat0 * Math.PI) / 180);
@@ -285,12 +318,12 @@ function FallbackMap({ route, gps, nav, points }) {
     const pad = span * 0.12;
     const vb = [minx - pad, miny - pad, span + 2 * pad, span + 2 * pad];
     return { vb, xy, sw: span / 90 };
-  }, [route, gps?.valid ? Math.round(gps.lat * 2000) : 0, gps?.valid ? Math.round(gps.lon * 2000) : 0]); // eslint-disable-line
+  }, [route, livePos(gps) ? Math.round(gps.lat * 2000) : 0, livePos(gps) ? Math.round(gps.lon * 2000) : 0]); // eslint-disable-line
 
   if (!view) return <div className="map-wrap map-empty">Chưa có tín hiệu GPS / lộ trình</div>;
   const { vb, xy, sw } = view;
   const path = (route?.path || []).map(xy);
-  const pos = nav?.snapped && nav.status === "navigating" ? nav.snapped : gps?.valid ? [gps.lat, gps.lon] : null;
+  const pos = nav?.snapped && nav.status === "navigating" ? nav.snapped : livePos(gps);
   const p = pos ? xy(pos) : null;
   return (
     <div className="map-wrap">
@@ -345,6 +378,7 @@ export default function MapView({ config, route, gps, nav, points, onPointsChang
           {follow ? "🧭 Bám xe" : "🗺️ Toàn tuyến"}
         </button>
       )}
+      <GpsNote gps={gps} />
       <AddCameraButton onAdded={onPointsChanged} />
     </div>
   );

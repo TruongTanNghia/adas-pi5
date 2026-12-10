@@ -36,6 +36,10 @@ class AppContext:
             sys["voice"] = self.speaker.engine_name
         road = self.road.snapshot() if self.road is not None else {}
         limit = (road.get("limit") or {}).get("value", cam_limit)
+        gps = fix.to_dict()
+        last = getattr(self.nav, "last_pos", None)
+        if not fix.valid and last:              # chưa fix: giao diện hiện vị trí GPS thật cuối cùng (mũi tên xám)
+            gps["last"] = [round(last[0], 6), round(last[1], 6)]
         over = road.get("overspeed") or self.alerts.overspeed
         return {
             "ts": time.time(),
@@ -43,7 +47,7 @@ class AppContext:
             "road": road,
             "speed_limit": limit,
             "overspeed": over.get("level", 0),
-            "gps": fix.to_dict(),
+            "gps": gps,
             "nav": self.nav.snapshot(),
             "alerts": self.alerts.recent(6),
             "system": sys,

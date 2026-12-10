@@ -49,6 +49,9 @@ DEFAULTS: dict[str, Any] = {
             "hold_s": 6.0,
             "repeat_s": 30.0,
             "speak_unknown": False,
+            # biển 10 / 20 km/h hiếm trên đường ô tô, nhận nhầm thì báo quá tốc độ liên tục -> cần chắc chắn hơn
+            "low_speed_kmh": 30,
+            "low_speed_min_conf": 0.8,
             "catalog": "data/signs_vi.yaml",
         },
         # Model NCNN chạy bằng ncnn (Pi OS 32-bit): ncnn giữ GIL suốt lúc suy luận -> chạy ở tiến trình riêng

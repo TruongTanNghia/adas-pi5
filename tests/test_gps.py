@@ -6,7 +6,7 @@ import pytest
 
 import adas.gps as gpsmod
 from adas.config import detect_board, load_config
-from adas.gps import (RateMeter, SerialGps, SimGps, candidate_ports, nmea_checksum_ok, nmea_sentence,
+from adas.gps import (GpsFix, RateMeter, SerialGps, SimGps, candidate_ports, nmea_checksum_ok, nmea_sentence,
                       ubx_packet, ublox_baud_command, ublox_setup_commands)
 
 RMC = nmea_sentence("GNRMC,083559.00,A,1046.78800,N,10641.94000,E,21.60,135.0,011226,,,A")
@@ -131,3 +131,77 @@ def test_repo_config_has_pi4_profile(cfg_file):
     c = load_config(ROOT / cfg_file)
     assert c["profiles"]["pi4"]["models"]["objects"]["path"] == "models/yolo26n_320_ncnn_model"
     assert (ROOT / "models/yolo26n_320_ncnn_model/model.ncnn.param").exists()
+
+
+# ---------- chống vị trí sai: câu hỏng, tọa độ vô lý, số vệ tinh đang thấy, vị trí cuối khi chưa fix ----------
+def test_rejects_corrupted_and_implausible_sentences():
+    g = SerialGps("/dev/serial0", 9600)
+    broken = RMC.replace("1046.78800", "146.78800")             # rơi 1 byte giữa câu: checksum không khớp
+    g.feed(broken)
+    g.feed(RMC.split("*")[0])                                    # câu mất đuôi checksum
+    assert not g.latest().valid and g.bad_lines == 2
+    g.feed(nmea_sentence("GNRMC,083559.00,A,0000.00000,N,00000.00000,E,0.0,,011226,,,A"))   # (0, 0)
+    assert not g.latest().valid and g.bad_lines == 3
+    g.feed(RMC)
+    f = g.latest()
+    assert f.valid and abs(f.lat - 10.7798) < 1e-4 and abs(f.lon - 106.699) < 1e-3
+
+
+def test_satellites_in_view_from_gsv():
+    g = SerialGps("/dev/serial0", 9600)
+    g.feed(nmea_sentence("GPGSV,3,1,11,01,40,083,20,02,17,308,,03,07,344,,04,22,228,"))
+    g.feed(nmea_sentence("GLGSV,2,1,06,65,30,100,25,66,45,200,,67,10,300,,68,05,050,"))
+    f = g.latest()
+    assert f.sats_view == 17 and not f.valid and f.to_dict()["sats_view"] == 17
+
+
+def test_configure_turns_gsv_back_on_at_low_rate():
+    fake = FakeModule("/dev/serial0", 9600)
+    g = SerialGps("/dev/serial0", 9600, {"enabled": True, "rate_hz": 5, "baud": 38400})
+    g.probe_s = 0.05
+    assert g._configure(fake, "/dev/serial0", 9600) == 38400
+    assert fake.writes[-1] == (nmea_sentence("PUBX,40,GSV,0,5,0,5,0,0") + "\r\n").encode()     # 1 lần/giây ở 5 Hz
+
+    class Stubborn(FakeModule):                                  # module không nhận lệnh đổi baud -> giữ 9600
+        def __init__(self, port, baud):
+            super().__init__(port, baud)
+            base = self.Serial
+
+            class Serial(base):
+                def write(self, data):
+                    if not data.startswith(b"$PUBX,41"):
+                        super().write(data)
+            self.Serial = Serial
+
+    slow = Stubborn("/dev/serial0", 9600)
+    assert g._configure(slow, "/dev/serial0", 9600) == 9600
+    assert slow.writes[-1] == (nmea_sentence("PUBX,40,GSV,0,25,0,25,0,0") + "\r\n").encode()  # 5 giây/lần
+
+
+def test_state_sends_last_known_position_when_no_fix():
+    from adas.state import SharedState
+    from adas.web import AppContext
+
+    class Gps:
+        fix = GpsFix(valid=False, source="serial")
+
+        def latest(self):
+            return self.fix
+
+    class Nav:
+        last_pos = (10.8506, 106.7719)
+
+        def snapshot(self):
+            return {"status": "idle"}
+
+    class Alerts:
+        overspeed = {"level": 0}
+
+        def recent(self, n):
+            return []
+
+    gps = Gps()
+    ctx = AppContext(load_config(None), SharedState(), gps, Nav(), Alerts())
+    assert ctx.snapshot()["gps"]["last"] == [10.8506, 106.7719]
+    gps.fix = GpsFix(lat=10.85, lon=106.77, valid=True, source="serial", ts=time.monotonic())
+    assert "last" not in ctx.snapshot()["gps"]

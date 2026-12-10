@@ -8,6 +8,7 @@
     python tools/points.py list --type speed_camera --source camera
     python tools/points.py delete 42
     python tools/points.py prune --source camera --max-conf 0.5     # xoá biển tự học mới thấy 1 lần
+    python tools/points.py prune --source camera                    # xoá HẾT biển camera tự học (học lại từ đầu)
 
 Cột CSV: id,type,code,name,lat,lon,heading,value,source,confirmations,confidence,created_at,updated_at,ext_id
   type    : speed_limit | speed_end | speed_camera | traffic_camera | prohibitory | mandatory | warning |
@@ -63,7 +64,7 @@ def main():
     de.add_argument("ids", type=int, nargs="+")
     pr = sub.add_parser("prune")
     pr.add_argument("--source", choices=SOURCES)
-    pr.add_argument("--max-conf", type=float, required=True)
+    pr.add_argument("--max-conf", type=float, help="chỉ xoá điểm có độ tin cậy <= giá trị này")
     a = ap.parse_args()
 
     cfg = load_config(ROOT / "config.yaml")
@@ -96,6 +97,8 @@ def main():
         for pid in a.ids:
             print(f"#{pid}: {'đã xoá' if db.delete(pid) else 'không có'}")
     elif a.cmd == "prune":
+        if not a.source and a.max_conf is None:
+            sys.exit("Cần --source và/hoặc --max-conf (không xoá toàn bộ CSDL). Ví dụ: prune --source camera")
         print(f"Đã xoá {db.delete_where(a.source, a.max_conf)} điểm")
 
 

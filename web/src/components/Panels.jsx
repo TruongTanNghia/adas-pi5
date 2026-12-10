@@ -133,7 +133,10 @@ export function StatusBar({ state, connected }) {
       {v.infer_ms && Object.entries(v.infer_ms).map(([k, ms]) => <span key={k}>{k} {Math.round(ms)}ms</span>)}
       <span className={hot ? "bad" : ""}>CPU {s.cpu_temp ?? "–"}°C</span>
       <span className={g.valid ? "ok" : "bad"}>
-        GPS {g.source} {g.valid ? `${g.sats || 0} vệ tinh` : "chưa fix"}
+        {g.source === "sim" ? "GPS giả lập" : "GPS"}{" "}
+        {g.source === "none" ? "không dùng"
+          : g.valid ? `${g.sats || 0} vệ tinh`
+          : `chưa fix${g.sats_view ? ` · thấy ${g.sats_view} vệ tinh` : ""}`}
         {g.rate_hz ? ` · ${g.rate_hz} Hz` : ""}
       </span>
       <span>🎥 {s.camera}</span>

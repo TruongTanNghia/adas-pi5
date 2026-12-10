@@ -165,6 +165,11 @@ def main(argv=None):
     scfg = cfg["speed_limit"]
     resolver = SpeedLimitResolver(scfg, SpeedRules.load(resolve_path(scfg.get("rules"))))
     catalog = SignCatalog(resolve_path(cfg["models"]["signs"]["catalog"]))
+    if getattr(gps, "source", "") == "sim" and not args.demo_route and not args.db:
+        # GPS giả lập: vị trí xe là giả -> không ghi biển camera thấy vào CSDL thật (thử trong nhà làm bẩn dữ liệu).
+        # Muốn thử tự học: --demo-route (CSDL demo riêng)
+        cfg["road_alerts"].setdefault("learn", {})["enabled"] = False
+        log.info("GPS giả lập: tắt tự học biển vào CSDL thật %s", db.path)
     road = RoadAlertEngine(cfg, db, resolver, gps, alerts, catalog)
     road.start()
     log.info("CSDL điểm cảnh báo: %s (%d điểm)", db.path, db.count())

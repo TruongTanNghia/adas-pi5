@@ -89,6 +89,12 @@ def candidate_ports(port: str, board: str | None = None, exists=os.path.exists) 
     return out
 
 
+def plausible(lat: float, lon: float) -> bool:
+    """Tọa độ hợp lệ: trong phạm vi Trái Đất và không phải (0, 0) – vị trí rỗng của module chưa định vị."""
+    return (math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90 and abs(lon) <= 180
+            and not (abs(lat) < 1e-6 and abs(lon) < 1e-6))
+
+
 class RateMeter:
     """Tần số cập nhật vị trí thực tế (Hz) từ thời điểm nhận các câu RMC."""
 
@@ -112,7 +118,8 @@ class GpsFix:
     lon: float = 0.0
     speed_kmh: float = 0.0
     heading: float | None = None
-    sats: int = 0
+    sats: int = 0                 # số vệ tinh đang dùng để định vị (GGA)
+    sats_view: int = 0            # số vệ tinh module đang thấy (GSV) – có trước khi fix, để biết anten có bắt sóng không
     hdop: float | None = None
     valid: bool = False
     ts: float = 0.0
@@ -173,6 +180,8 @@ class SerialGps(BaseGps):
         self._thread = threading.Thread(target=self._loop, name="gps", daemon=True)
         self._speed_ema: float | None = None
         self._rate = RateMeter()
+        self._sv: dict[str, tuple[int, float]] = {}   # hệ vệ tinh (GP, GL, GA, GB…) -> (số vệ tinh thấy, lúc nhận)
+        self.bad_lines = 0                            # câu sai checksum / tọa độ vô lý đã bỏ qua
 
     def start(self):
         self._thread.start()
@@ -182,7 +191,11 @@ class SerialGps(BaseGps):
         self._running = False
 
     def latest(self) -> GpsFix:
-        return replace(super().latest(), rate_hz=self._rate.hz(), port=f"{self.port or '?'}@{self.baud}")
+        now = time.monotonic()
+        with self._lock:
+            view = sum(n for n, t in self._sv.values() if now - t < 5.0)
+        return replace(super().latest(), rate_hz=self._rate.hz(), port=f"{self.port or '?'}@{self.baud}",
+                       sats_view=view)
 
     # ---------- dò cổng / baud ----------
     probe_s = 2.2   # thời gian chờ câu NMEA khi dò mỗi cặp cổng/baud (module 1 Hz cần > 1 s)
@@ -233,6 +246,14 @@ class SerialGps(BaseGps):
                 baud = target
             else:
                 log.warning("GPS: module không nhận lệnh đổi baud – giữ %d", baud)
+        # bật lại câu GSV (số vệ tinh đang thấy) ở tần số thấp: 1 lần/giây, ở 9600 baud 5 giây/lần cho đủ băng thông
+        n = max(1, round(float(u.get("rate_hz", 5)))) * (1 if baud >= 38400 else 5)
+        try:
+            with serial_mod.Serial(port, baud, timeout=0.5) as s:
+                s.write((nmea_sentence(f"PUBX,40,GSV,0,{n},0,{n},0,0") + "\r\n").encode())
+                s.flush()
+        except Exception as e:
+            log.debug("GPS: không bật được GSV (%s)", e)
         log.info("GPS u-blox: %s Hz, chỉ RMC+GGA%s, %s @%d", u.get("rate_hz"),
                  ", chế độ ô tô" if u.get("automotive", True) else "", port, baud)
         return baud
@@ -276,12 +297,19 @@ class SerialGps(BaseGps):
                 time.sleep(2.0)
 
     def feed(self, line: str, pynmea2=None) -> None:
-        """Xử lý một câu NMEA (tách riêng để test được)."""
+        """Xử lý một câu NMEA (tách riêng để test được).
+
+        Chỉ nhận câu đúng checksum: UART bị nhiễu, rơi byte hoặc bị console Linux đọc chung làm câu bị cắt/ghép,
+        nếu vẫn đọc sẽ ra tọa độ sai lệch (xe nhảy lung tung, bản đồ trống)."""
         if pynmea2 is None:
             import pynmea2
+        if not nmea_checksum_ok(line):
+            self.bad_lines += 1
+            return
         try:
             msg = pynmea2.parse(line)
         except Exception:
+            self.bad_lines += 1
             return
         st = msg.sentence_type
         with self._lock:
@@ -289,13 +317,20 @@ class SerialGps(BaseGps):
             if st == "RMC":
                 self._rate.tick(time.monotonic())
                 valid = getattr(msg, "status", "V") == "A"
-                if valid and msg.latitude and msg.longitude:
+                try:
+                    lat, lon = float(msg.latitude), float(msg.longitude)
+                except (TypeError, ValueError):
+                    lat = lon = 0.0
+                if valid and not plausible(lat, lon):
+                    self.bad_lines += 1
+                    valid = False
+                if valid:
                     spd = float(msg.spd_over_grnd or 0.0) * 1.852
                     self._speed_ema = spd if self._speed_ema is None else 0.6 * spd + 0.4 * self._speed_ema
                     heading = f.heading
                     if msg.true_course not in (None, "") and spd > 3.0:
                         heading = float(msg.true_course)
-                    self._fix = GpsFix(lat=float(msg.latitude), lon=float(msg.longitude),
+                    self._fix = GpsFix(lat=lat, lon=lon,
                                        speed_kmh=self._speed_ema, heading=heading, sats=f.sats,
                                        hdop=f.hdop, valid=True, ts=time.monotonic(), source=self.source)
                 else:
@@ -304,6 +339,11 @@ class SerialGps(BaseGps):
                 try:
                     f.sats = int(msg.num_sats or 0)
                     f.hdop = float(msg.horizontal_dil) if msg.horizontal_dil else None
+                except (TypeError, ValueError):
+                    pass
+            elif st == "GSV":
+                try:
+                    self._sv[msg.talker] = (int(msg.num_sv_in_view or 0), time.monotonic())
                 except (TypeError, ValueError):
                     pass
 

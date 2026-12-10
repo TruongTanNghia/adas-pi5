@@ -94,6 +94,7 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
    python tools/simulate_drive.py       # mô phỏng toàn bộ luồng cảnh báo, không cần phần cứng
    python tools/gps_monitor.py          # đem ra ngoài trời, chờ "FIX"; cột Hz ≈ 5 là GPS đã cấu hình
    python tools/camera_test.py          # (nếu có camera) FPS + ảnh camera_test.jpg
+   python tools/test_signs.py           # model biển báo trên 36 ảnh mẫu test_images/bien_bao (cách thử trước camera: README trong đó)
    pytest -q                            # 80 test
    ```
 

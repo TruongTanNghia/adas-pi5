@@ -130,8 +130,10 @@ class SignTracker:
     """Một biển chỉ được xác nhận khi xuất hiện >= confirm_hits trong confirm_window lần suy luận."""
 
     def __init__(self, catalog: SignCatalog, confirm_hits: int = 3, confirm_window: int = 5,
-                 hold_s: float = 6.0, repeat_s: float = 30.0):
+                 hold_s: float = 6.0, repeat_s: float = 30.0, low_speed_kmh: int = 30,
+                 low_speed_min_conf: float = 0.8):
         self.catalog = catalog
+        self.low_speed_kmh, self.low_speed_min_conf = low_speed_kmh, low_speed_min_conf
         self.confirm_hits, self.confirm_window = confirm_hits, confirm_window
         self.hold_s, self.repeat_s = hold_s, repeat_s
         self.frame_no = 0
@@ -146,6 +148,9 @@ class SignTracker:
         seen: dict[str, tuple[SignInfo, Detection]] = {}
         for d in dets:
             info = self.catalog.lookup(d.label)
+            if (info.type == "speed_limit" and info.value and info.value < self.low_speed_kmh
+                    and d.conf < self.low_speed_min_conf):
+                continue                     # 10 / 20 km/h: chỉ nhận khi model rất chắc (hay nhầm với biển cấm)
             if info.key not in seen or d.conf > seen[info.key][1].conf:
                 seen[info.key] = (info, d)
         newly: list[SignInfo] = []

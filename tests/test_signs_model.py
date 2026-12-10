@@ -74,3 +74,44 @@ def test_ncnn_loads_sign_model():
     det = NcnnDetector("models/signs_416_ncnn_model", conf=0.5)
     assert det.imgsz == 416 and det.names[2] == "Speed limit 40km/h"
     assert det(np.zeros((540, 832, 3), np.uint8)) == []
+
+
+def test_sample_images_recognised_by_pi4_model(cat):
+    """Bộ ảnh test_images/bien_bao (đưa khách thử trước camera) phải được model Pi 4 (416) nhận đúng."""
+    import json
+    import sys
+
+    pytest.importorskip("ncnn")
+    sys.path.insert(0, str(ROOT / "tools"))
+    from test_signs import camera_view, read_image
+
+    from adas.detector import NcnnDetector
+
+    folder = ROOT / "test_images" / "bien_bao"
+    manifest = json.loads((folder / "_manifest.json").read_text(encoding="utf-8"))
+    det = NcnnDetector("models/signs_416_ncnn_model", conf=0.5, threads=2)
+    roi = load_config(None)["models"]["signs"]["roi"]
+    miss = []
+    for m in manifest:
+        found = [cat.lookup(d.label) for d in det(camera_view(read_image(folder / m["file"]), roi))]
+        if not any(i.code == m["code"] and (m["value"] is None or i.value == m["value"]) for i in found):
+            miss.append(m["file"])
+    assert len(manifest) >= 30 and not miss
+
+
+def test_low_speed_limit_needs_high_confidence(cat):
+    """Biển 10/20 km/h (hay bị nhận nhầm từ biển cấm rẽ) chỉ được xác nhận khi model rất chắc."""
+    from adas.detector import Detection
+    from adas.signs import SignTracker
+
+    def run(label, conf):
+        tr = SignTracker(cat, confirm_hits=2, confirm_window=3)
+        out = []
+        for i in range(3):
+            out += tr.update([Detection(10, 10, 60, 60, conf, 0, label)], ts=float(i))
+        return [(s.code, s.value) for s in out]
+
+    assert run("Speed limit 10km/h", 0.7) == []
+    assert run("Speed limit 10km/h", 0.9) == [("P.127", 10)]
+    assert run("Speed limit 20km/h", 0.75) == []
+    assert run("Speed limit 60km/h", 0.6) == [("P.127", 60)]          # biển thường giữ ngưỡng cũ
