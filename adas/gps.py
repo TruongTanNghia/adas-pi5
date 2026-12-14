@@ -233,6 +233,7 @@ class SerialGps(BaseGps):
         self._speed_ema: float | None = None
         self._rate = RateMeter()
         self._sv: dict[str, tuple[int, float]] = {}   # hệ vệ tinh (GP, GL, GA, GB…) -> (số vệ tinh thấy, lúc nhận)
+        self._sv_acc: dict[str, int] = {}             # đang đếm dở trong một nhóm câu GSV
         self._filter = FixFilter()
         self.bad_lines = 0                            # câu sai checksum / tọa độ vô lý đã bỏ qua
 
@@ -408,7 +409,14 @@ class SerialGps(BaseGps):
                     pass
             elif st == "GSV":
                 try:
-                    self._sv[msg.talker] = (int(msg.num_sv_in_view or 0), time.monotonic())
+                    # Chỉ đếm vệ tinh có sóng (SNR). num_sv_in_view gồm cả vệ tinh tính theo lịch mà không bắt
+                    # được, nên trong nhà vẫn ra vài chục, tưởng anten tốt.
+                    n = sum(1 for i in range(1, 5) if str(getattr(msg, f"snr_{i}", "") or "").strip("0 "))
+                    if int(msg.msg_num or 1) == 1:
+                        self._sv_acc[msg.talker] = 0
+                    self._sv_acc[msg.talker] = self._sv_acc.get(msg.talker, 0) + n
+                    if int(msg.msg_num or 1) >= int(msg.num_messages or 1):
+                        self._sv[msg.talker] = (self._sv_acc[msg.talker], time.monotonic())
                 except (TypeError, ValueError):
                     pass
 

@@ -99,7 +99,8 @@ signs:
   W.203a:  {name: "Đường bị hẹp cả hai bên", type: warning}
   W.203b:  {name: "Đường bị hẹp về phía trái", type: warning}
   W.203c:  {name: "Đường bị hẹp về phía phải", type: warning}
-  W.214:   {name: "Cầu hẹp", type: warning}                                         # ?
+  W.212:   {name: "Cầu hẹp", type: warning}
+  W.214:   {name: "Cầu quay, cầu cất", type: warning}                                         # ?
   W.222a:  {name: "Đường trơn", type: warning}
   W.235:   {name: "Đường đôi", type: warning, speak: "Bắt đầu đường đôi"}
   W.239b:  {name: "Chiều cao tĩnh không thực tế", type: warning, speak: "Chú ý, hạn chế chiều cao"}   # ?
@@ -183,7 +184,7 @@ aliases:
   "Narrow road both sides": W.203a
   "Level Crossing with Barriers": W.210
   "Steep ascent": X.DOC          # lớp này lẫn cả dốc lên và dốc xuống
-  "Narrow bridge": W.214
+  "Narrow bridge": W.212
   "Uneven road": W.221a
   "Slippery Road": W.222a
   "Dual carriageway": W.235

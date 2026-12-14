@@ -8,15 +8,18 @@ import copy
 import logging
 import threading
 import time
+from dataclasses import replace
 
 import cv2
+import numpy as np
 
 from .alerts import AlertManager
-from .detector import make_detector, resolve_model_path
+from .detector import Detection, make_detector, resolve_model_path
 from .sign_check import check_signs
+from .sign_match import SignMatcher
 from .hud import draw_hud
 from .risk import GROUP_VI, RiskAssessor, watched_groups
-from .signs import SignCatalog, SignTracker
+from .signs import SignCatalog, SignTracker, _iou as iou
 from .config import resolve_path
 from .state import SharedState
 from .tracker import IouTracker
@@ -86,6 +89,16 @@ class VisionPipeline(threading.Thread):
         self.signs = SignTracker(self.catalog, scfg["confirm_hits"], scfg["confirm_window"],
                                  scfg["hold_s"], scfg["repeat_s"], low_speed_kmh=scfg.get("low_speed_kmh", 30),
                                  low_speed_min_conf=scfg.get("low_speed_min_conf", 0.8))
+        # So với hình biển chuẩn: chạy ở luồng riêng (realtime) để biển rõ, gần được đọc ngay, không chờ model
+        self._sign_lock = threading.RLock()
+        self._near: list[tuple] = []          # vùng có dạng biển, đủ to để cần khung nhìn gần
+        self._was_near = False
+        self.matcher = None
+        tpl = resolve_path(scfg.get("templates") or "")
+        if scfg.get("enabled") and scfg.get("match", True) and tpl and tpl.is_file():
+            self.matcher = SignMatcher(tpl)
+        self.match_thread = self.matcher is not None and bool(
+            getattr(getattr(camera, "source", None), "realtime", True))
         tl = cfg["traffic_light"]
         self.tl_cfg = tl
         self.light_tracker = LightStateTracker(tl["confirm_frames"])
@@ -114,11 +127,85 @@ class VisionPipeline(threading.Thread):
             fx1, fy1, fx2, fy2 = self.sign_cfg.get("roi", [0, 0, 1, 1])
             x1, y1, x2, y2 = int(fx1 * W), int(fy1 * H), int(fx2 * W), int(fy2 * H)
             roi_px = (x1, y1, x2, y2)
-            crop = frame[y1:y2, x1:x2]
-            dets = check_signs([d.shifted(x1, y1) for d in self.sign_det(crop)], frame, self.catalog)
+            near = self._near_view(frame, roi_px)
+            if near is not None:
+                crop, ox, oy, k = near
+                found = [replace(d, x1=d.x1 / k + ox, y1=d.y1 / k + oy, x2=d.x2 / k + ox, y2=d.y2 / k + oy)
+                         for d in self.sign_det(crop)]
+                # chỉ lấy kết quả trùng vùng có dạng biển (model có khi khoanh cả tờ giấy rồi gọi bừa một tên)
+                found = [d for d in found if any(iou(d, Detection(*b, 1.0, -1, "")) > .4 for b in self._near)]
+            else:
+                found = [d.shifted(x1, y1) for d in self.sign_det(frame[y1:y2, x1:x2])]
+            dets = check_signs(found, frame, self.catalog)
         else:
             dets = [d for d in coco_dets if d.label == "stop sign"]
-        return self.signs.update(dets, ts), roi_px, True
+        with self._sign_lock:
+            return self.signs.update(dets, ts), roi_px, True
+
+    def _near_view(self, frame, roi_px):
+        """Biển chiếm nhiều khung hình (hoặc bị cạnh vùng roi cắt ngang) thì model nhận kém vì chỉ học biển nhỏ:
+        xen kẽ một lượt nhìn rộng hơn quanh biển đó, để biển còn khoảng 60 px trong ảnh vào model."""
+        near, self._was_near = (self._near if not self._was_near else []), False
+        if not near:
+            return None
+        x1, y1, x2, y2 = max(near, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        size = self.sign_det.imgsz
+        mh, mw = size if isinstance(size, (tuple, list)) else (size, size)
+        s = max(x2 - x1, y2 - y1) / 60.0
+        w, h = int(mw * s), int(mh * s)
+        ox, oy = int((x1 + x2 - w) / 2), int((y1 + y2 - h) / 2)
+        H, W = frame.shape[:2]
+        a, b, c, d = max(0, ox), max(0, oy), min(W, ox + w), min(H, oy + h)
+        if c - a < 16 or d - b < 16:
+            return None
+        k = min(1.0, mw / w)                   # thu nhỏ trước cho nhẹ rồi mới đệm viền
+        part = cv2.resize(frame[b:d, a:c], None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+        view = np.full((max(1, int(h * k)) + 2, max(1, int(w * k)) + 2, 3), 114, np.uint8)
+        py, px = int((b - oy) * k), int((a - ox) * k)
+        part = part[:view.shape[0] - py, :view.shape[1] - px]
+        view[py:py + part.shape[0], px:px + part.shape[1]] = part
+        self._was_near = True
+        return view, ox, oy, k
+
+    def _match_signs(self, frame, ts) -> list:
+        """Một lượt so mẫu trên cả khung hình -> biển vừa được xác nhận."""
+        H, W = frame.shape[:2]
+        dets, boxes = self.matcher.scan(frame)
+        rx1, ry1, rx2, ry2 = self.sign_cfg.get("roi", [0, 0, 1, 1])
+        near = []
+        for b in boxes:
+            cut = b[0] < rx1 * W < b[2] or b[1] < ry2 * H < b[3]
+            if max(b[2] - b[0], b[3] - b[1]) > 0.11 * W or cut:
+                near.append(b)
+        self._near = near
+        if not dets:
+            return []
+        with self._sign_lock:
+            return self.signs.update(dets, ts, advance=False)
+
+    def _on_new_signs(self, newly, frame_wh) -> None:
+        for info in newly:
+            if self.road is not None:
+                tr = self.signs.tracks.get(info.key)
+                self.road.on_camera_sign(info, tr.box if tr else None, frame_wh)
+            else:
+                self.alerts.on_sign(info, self.sign_cfg.get("speak_unknown", False))
+
+    def _match_loop(self):
+        period = 1.0 / max(0.5, float(self.sign_cfg.get("match_fps", 4)))
+        seq = -1
+        while self._running:
+            t0 = time.monotonic()
+            seq, frame, ts = self.camera.read(seq, timeout=1.0)
+            if frame is None:
+                continue
+            try:
+                newly = self._match_signs(frame, ts)
+                self._on_new_signs(newly, (frame.shape[1], frame.shape[0]))
+            except Exception as e:
+                log.warning("So mẫu biển báo lỗi: %s", e)
+            used = time.monotonic() - t0          # máy chậm thì nghỉ lâu hơn, tối đa khoảng 40% một lõi
+            time.sleep(max(0.02, 1.5 * used, period - used))
 
     def _traffic_light(self, frame, dets):
         if not self.tl_cfg.get("enabled", True):
@@ -151,6 +238,8 @@ class VisionPipeline(threading.Thread):
             log.warning("Warmup lỗi: %s", e)
         if self.smooth_stream:
             threading.Thread(target=self._stream_loop, name="stream", daemon=True).start()
+        if self.match_thread:
+            threading.Thread(target=self._match_loop, name="sign-match", daemon=True).start()
 
         while self._running:
             seq, frame, ts = self.camera.read(seq, timeout=1.0)
@@ -175,12 +264,9 @@ class VisionPipeline(threading.Thread):
 
             newly, roi, ran = self._detect_signs(frame, frame_i, ts, dets)
             roi_px = roi or roi_px
-            for info in newly:
-                if self.road is not None:
-                    tr = self.signs.tracks.get(info.key)
-                    self.road.on_camera_sign(info, tr.box if tr else None, (W, H))
-                else:
-                    self.alerts.on_sign(info, self.sign_cfg.get("speak_unknown", False))
+            if self.matcher is not None and not self.match_thread:
+                newly = newly + self._match_signs(frame, ts)
+            self._on_new_signs(newly, (W, H))
             if self.road is None:      # chạy riêng luồng thị giác (không có CSDL): giới hạn theo biển camera
                 self.alerts.check_overspeed(speed, self.signs.speed_limit)
 
@@ -191,7 +277,7 @@ class VisionPipeline(threading.Thread):
             if self.sign_det:
                 infer["sign"] = self.sign_det.last_ms
             overlay = dict(zone_px=self.risk.zone_px(W, H) if self.collision else None,
-                           tracks=[copy.copy(t) for t in tracks], sign_boxes=self.signs.boxes(ts),
+                           tracks=[copy.copy(t) for t in tracks], sign_boxes=self._sign_boxes(ts),
                            sign_roi_px=roi_px, lights=light_boxes, top_level=top, fps=fps, infer_ms=infer)
             img = None
             if self.smooth_stream:
@@ -213,6 +299,10 @@ class VisionPipeline(threading.Thread):
                 break
         self._close()
 
+    def _sign_boxes(self, ts):
+        with self._sign_lock:      # model biển trên Pi 4 vài giây mới chạy một lượt -> giữ khung lâu hơn
+            return self.signs.boxes(ts, float(self.sign_cfg.get("box_hold_s", 1.5)))
+
     def _stream_loop(self):
         """Gửi video lên giao diện theo stream_fps, độc lập với tốc độ nhận diện."""
         period = 1.0 / max(1, int(self.cfg["web"].get("stream_fps", 15)))
@@ -227,6 +317,7 @@ class VisionPipeline(threading.Thread):
                 ov = self._overlay
             img = frame.copy()
             if ov:
+                ov = {**ov, "sign_boxes": self._sign_boxes(time.monotonic())}    # biển: lấy kết quả mới nhất
                 draw_hud(img, **ov, blink=(n // 3) % 2 == 0)
             try:
                 self._send_jpeg(img)
@@ -264,11 +355,15 @@ class VisionPipeline(threading.Thread):
             "infer_ms": {k: round(v, 1) for k, v in infer.items()},
             "level": top,
             "hazards": [h.to_dict() for h in hazards[:8]],
-            "signs": self.signs.active(),
+            "signs": self._active_signs(),
             "light": light,
             "sign_model": bool(self.sign_det),
             "collision": self.collision,
         }, self.signs.speed_limit)
+
+    def _active_signs(self):
+        with self._sign_lock:
+            return self.signs.active()
 
     def _close(self):
         if self._writer is not None:

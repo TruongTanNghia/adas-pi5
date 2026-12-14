@@ -32,7 +32,7 @@ log = logging.getLogger("adas")
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Thiết bị cảnh báo giao thông – Raspberry Pi 5")
+    p = argparse.ArgumentParser(description="Thiết bị cảnh báo giao thông – Raspberry Pi 4 / Pi 5")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--source", help="auto | picamera2 | rpicam | usb | 0 | đường dẫn video | none (không camera)")
     p.add_argument("--gps", choices=["serial", "sim", "none"], help="ghi đè gps.source")

@@ -53,6 +53,11 @@ DEFAULTS: dict[str, Any] = {
             "low_speed_kmh": 30,
             "low_speed_min_conf": 0.8,
             "catalog": "data/signs_vi.yaml",
+            # So với hình biển chuẩn QCVN (adas/sign_match.py): biển rõ, gần, in giấy / trên màn hình
+            "match": True,
+            "templates": "data/sign_templates.npz",
+            "match_fps": 4,
+            "box_hold_s": 1.5,          # giữ khung + tên biển trên video
         },
         # Model NCNN chạy bằng ncnn (Pi OS 32-bit): ncnn giữ GIL suốt lúc suy luận -> chạy ở tiến trình riêng
         # để giao diện, giọng nói, GPS không bị đứng theo từng nhịp (auto = bật trên Linux)
@@ -223,7 +228,7 @@ DEFAULTS: dict[str, Any] = {
                 "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
                 # ~2 s mới có 1 lần suy luận biển -> xác nhận 2 trong 3 lần (~2 s); 3/5 cần >= 4 s, xe đã qua biển
                 "signs": {"path": "models/signs_512x352_ncnn_model", "imgsz": 512, "every_n_frames": 3,
-                          "confirm_hits": 2, "confirm_window": 3},
+                          "conf": 0.4, "confirm_hits": 2, "confirm_window": 3, "match_fps": 3, "box_hold_s": 3.0},
             },
             "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},
         },

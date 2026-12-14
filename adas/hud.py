@@ -20,6 +20,54 @@ def _label(img, text, x, y, color, scale=0.5):
     cv2.putText(img, text, (int(x) + 3, y - 3), FONT, scale, (20, 20, 20), 1, cv2.LINE_AA)
 
 
+_font = None
+_text_cache: dict = {}
+
+
+def _vi_text(text: str, size: int, color) -> np.ndarray | None:
+    """Ảnh chữ tiếng Việt có dấu (Pillow + phông DejaVu có sẵn trên Raspberry Pi OS). Không có thì trả None."""
+    global _font
+    key = (text, size, color)
+    if key in _text_cache:
+        return _text_cache[key]
+    if _font is False:
+        return None
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        for name in ("DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "arialbd.ttf"):
+            try:
+                font = ImageFont.truetype(name, size)
+                break
+            except OSError:
+                continue
+        else:
+            raise OSError("không có phông chữ")
+    except Exception:
+        _font = False
+        return None
+    box = font.getbbox(text)
+    im = Image.new("RGB", (box[2] + 16, size + 14), tuple(int(c) for c in color[::-1]))
+    ImageDraw.Draw(im).text((8, 4), text, font=font, fill=(15, 15, 15))
+    if len(_text_cache) > 60:
+        _text_cache.clear()
+    _text_cache[key] = np.asarray(im)[:, :, ::-1]
+    return _text_cache[key]
+
+
+def _sign_label(img, text: str, box, color) -> None:
+    """Tên biển chữ to, ngay trên khung biển (không đủ chỗ thì đặt bên dưới), luôn nằm trọn trong hình."""
+    H, W = img.shape[:2]
+    x1, y1, _, y2 = map(int, box)
+    tag = _vi_text(text, max(20, W // 38), color)
+    if tag is None:
+        _label(img, fold(text).upper(), x1, y1, color, 0.9)
+        return
+    h, w = min(tag.shape[0], H), min(tag.shape[1], W)
+    x = max(0, min(x1, W - w))
+    y = y1 - h - 2 if y1 - h - 2 >= 0 else min(y2 + 2, H - h)
+    img[y:y + h, x:x + w] = tag[:h, :w]
+
+
 def draw_hud(img: np.ndarray, *, zone_px, tracks, sign_boxes, sign_roi_px, lights, top_level: int,
              fps: float, infer_ms: dict, blink: bool) -> np.ndarray:
     H, W = img.shape[:2]
@@ -44,12 +92,13 @@ def draw_hud(img: np.ndarray, *, zone_px, tracks, sign_boxes, sign_roi_px, light
             txt += f" TTC {tr.ttc_s:.1f}s"
         _label(img, txt, d.x1, d.y1, color)
 
-    for box, info, confirmed in sign_boxes:
+    # tên biển hiện ngay từ lần thấy đầu tiên: xám = đang xem thêm cho chắc, xanh lá = đã xác nhận (và đọc lên)
+    for box, info, confirmed, conf in sign_boxes:
         x1, y1, x2, y2 = map(int, box)
-        color = (255, 200, 0) if confirmed else (180, 180, 180)
-        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
-        txt = info.code + (f" {info.value}" if info.value else "")
-        _label(img, fold(txt).upper() if not txt.isascii() else txt, x1, y2 + 18, color, 0.45)
+        color = (90, 230, 90) if confirmed else (190, 190, 190)
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, 4 if confirmed else 2)
+        name = f"Tốc độ tối đa {info.value}" if info.type == "speed_limit" and info.value else info.name
+        _sign_label(img, f"{name}  {conf * 100:.0f}%", box, color)
 
     for box, color_name in lights:
         x1, y1, x2, y2 = map(int, box)

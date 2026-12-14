@@ -8,3 +8,4 @@
 *.bin binary
 *.db binary
 *.zip binary
+*.npz binary

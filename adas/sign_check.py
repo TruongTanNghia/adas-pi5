@@ -163,14 +163,36 @@ def _relabel(d, label: str):
     return replace(d, label=label, conf=max(d.conf, .9), extra={**d.extra, "model_label": d.label})
 
 
+_yy, _xx = np.mgrid[:40, :40]
+_DISC = (_xx - 19.5) ** 2 + (_yy - 19.5) ** 2 < 18.5 ** 2
+
+
+def color_fits(info, crop: np.ndarray) -> bool:
+    """Màu trái hẳn với loại biển thì là nhận nhầm: biển cấm / tốc độ / cảnh báo mà nền toàn xanh dương, hoặc
+    biển hiệu lệnh mà không có xanh. Ảnh gần như không màu (đêm, ngược sáng) thì không kết luận."""
+    hsv = cv2.cvtColor(cv2.resize(crop, (40, 40), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[_DISC].T                 # bỏ bốn góc: trời xanh sau biển tròn không được tính
+    col = (s > 80) & (v > 45)
+    red = float((col & ((h <= 12) | (h >= 160))).mean())
+    blue = float((col & (h >= 96) & (h <= 128)).mean())
+    if info.type in ("speed_limit", "prohibitory", "warning") and not info.code.startswith(("P.130", "P.131")):
+        return not (blue > .08 and red < .04)
+    if info.type == "mandatory" and info.code.startswith("R.30"):
+        return not (red > .15 and blue < .05)
+    return True
+
+
 def check_signs(dets: list, frame: np.ndarray, catalog) -> list:
     """Trả về danh sách biển đã soát. Nhìn không rõ thì giữ nguyên kết quả của model (trừ biển 10 km/h)."""
     out = []
     for d in dets:
         info = catalog.lookup(d.label)
+        whole = frame[max(0, int(d.y1)):int(np.ceil(d.y2)), max(0, int(d.x1)):int(np.ceil(d.x2))]
+        if whole.size and not color_fits(info, whole):
+            continue
         speed = info.type == "speed_limit" and info.value and info.value < 100
         if speed or info.code in ("P.123a", "P.123b", "P.103c", "W.203a", "DP.135"):
-            crop = frame[max(0, int(d.y1)):int(np.ceil(d.y2)), max(0, int(d.x1)):int(np.ceil(d.x2))]
+            crop = whole
             if speed:
                 d = _speed(d, info, crop)
             elif crop.size and min(crop.shape[:2]) >= MIN_PX:

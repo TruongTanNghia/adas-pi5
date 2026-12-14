@@ -261,6 +261,7 @@ adas-pi5/
 │   ├── alerts.py               gom cảnh báo, ưu tiên, quá tốc độ 3 mức
 │   ├── signs.py · vision.py    nhận diện + xác nhận biển báo, đèn giao thông, (va chạm)
 │   ├── sign_check.py           soát lại chữ số, mũi tên, màu nền của biển (nhãn gốc của model có lỗi)
+│   ├── sign_match.py           so với hình biển chuẩn QCVN: biển gần, in giấy, trên màn hình (không cần model)
 │   ├── navigation.py           dẫn đường: chiếu GPS lên tuyến, đọc hướng dẫn, tính lại khi lệch
 │   ├── osm_nav.py              chỉ đường miễn phí: OSRM + Nominatim, câu hướng dẫn tiếng Việt
 │   ├── gps.py · geo.py         NMEA / GPS giả lập, hình học địa lý

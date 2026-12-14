@@ -47,7 +47,7 @@ giống biển Việt Nam).
 | 61 | W.205 Đường giao nhau |
 | 62 | W.210 Giao nhau với đường sắt có rào chắn |
 | 63 | Dốc nguy hiểm |
-| 64 | W.214 Cầu hẹp |
+| 64 | W.212 Cầu hẹp |
 | 65 | W.203a Đường bị hẹp cả hai bên |
 | 66 | W.203c Đường bị hẹp về phía phải |
 | 67 | W.235 Đường đôi |
@@ -75,9 +75,9 @@ Danh sách đầy đủ (biển đúng của từng ảnh) nằm trong `_manifes
    liên tiếp thì mới được xác nhận và đọc.
 4. Đổi sang biển khác thì chờ vài giây. Cùng một biển chỉ đọc lại sau 30 giây.
 
-**Không cầm ảnh sát camera.** Model được train bằng ảnh camera hành trình, nên biển trong ảnh train nhỏ, nằm ở
-lề đường. Khi biển chiếm gần hết khung hình, model thường không nhận ra, nhất là biển cấm dừng / cấm đỗ.
-Biển tốc độ thì vẫn hay nhận được ở cỡ to, nên dễ tưởng nhầm là model không biết biển cấm đỗ.
+Biển vẽ in ra giấy, hoặc biển chiếm phần lớn khung hình, cũng nhận được: chương trình so thêm với hình biển chuẩn QCVN
+(`adas/sign_match.py`). Cần thấy trọn viền biển, không bị che hay chạm mép khung hình. Tên biển hiện ngay trên video:
+khung xám là đang xem thêm, khung xanh lá là đã xác nhận.
 
 ## Thử không cần camera
 

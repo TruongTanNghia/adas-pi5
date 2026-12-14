@@ -143,6 +143,7 @@ class _SignTrack:
     last_conf: float = 0.0
     box: tuple | None = None
     confirmed: bool = False
+    matched: bool = False        # nhận bằng cách so với hình biển chuẩn (sign_match) – chắc hơn model
 
 
 class SignTracker:
@@ -152,6 +153,7 @@ class SignTracker:
     tin cậy trội hẳn (>= lookalike_ratio lần), còn ngang nhau thì chờ thêm khung chứ không đọc bừa."""
 
     lookalike_ratio = 1.5
+    min_mean_conf = 0.5
 
     def __init__(self, catalog: SignCatalog, confirm_hits: int = 3, confirm_window: int = 5,
                  hold_s: float = 6.0, repeat_s: float = 30.0, low_speed_kmh: int = 30,
@@ -166,9 +168,12 @@ class SignTracker:
         self.speed_limit: int | None = None
         self.speed_limit_ts: float = 0.0
 
-    def update(self, dets: list[Detection], ts: float | None = None) -> list[SignInfo]:
+    def update(self, dets: list[Detection], ts: float | None = None, advance: bool = True) -> list[SignInfo]:
+        """advance=False: kết quả của bộ so mẫu (chạy dày hơn model nhiều lần) – chỉ cộng thêm lần thấy, không
+        làm trôi cửa sổ "2 trong 3 lần" đang tính cho model."""
         ts = time.monotonic() if ts is None else ts
-        self.frame_no += 1
+        if advance:
+            self.frame_no += 1
         seen: dict[str, tuple[SignInfo, Detection]] = {}
         kept: list[Detection] = []
         for d in sorted(dets, key=lambda d: -d.conf):
@@ -177,6 +182,8 @@ class SignTracker:
             kept.append(d)
         for d in kept:
             info = self.catalog.lookup(d.label)
+            if "matched" not in d.extra and self._known_by_match(d, info, ts):
+                continue                     # biển này bộ so mẫu đã đọc rồi, model gọi tên khác thì bỏ
             if (info.type == "speed_limit" and info.value and info.value < self.low_speed_kmh
                     and d.conf < self.low_speed_min_conf):
                 continue                     # 10 / 20 km/h: chỉ nhận khi model rất chắc (hay nhầm với biển cấm)
@@ -189,9 +196,13 @@ class SignTracker:
                 tr = self.tracks[key] = _SignTrack(info=info)
             tr.hits.append((self.frame_no, d.conf))
             tr.last_seen, tr.last_conf, tr.box = ts, d.conf, (d.x1, d.y1, d.x2, d.y2)
+            tr.matched = tr.matched or "matched" in d.extra
         for key, (info, d) in seen.items():
             tr = self.tracks[key]
-            if not tr.confirmed and len(self._recent(tr)) >= self.confirm_hits and not self._disputed(key, tr, seen):
+            # ngưỡng của model có thể để thấp cho hiện tên sớm; muốn đọc lên thì các lần thấy vẫn phải đủ chắc
+            enough = len(self._recent(tr)) >= self.confirm_hits and \
+                sum(c for _, c in tr.hits) >= self.min_mean_conf * self.confirm_hits
+            if not tr.confirmed and enough and not self._disputed(key, tr, seen):
                 tr.confirmed = True
                 self._apply_rules(info, ts)
                 last = self.announced.get(key, -1e9)
@@ -201,6 +212,13 @@ class SignTracker:
         for key in [k for k, t in self.tracks.items() if ts - t.last_seen > self.hold_s]:
             del self.tracks[key]
         return newly
+
+    def _known_by_match(self, d: Detection, info: SignInfo, ts: float) -> bool:
+        for t in self.tracks.values():
+            if t.matched and t.box and t.info.key != info.key and ts - t.last_seen < 3.0:
+                if _iou(d, Detection(*t.box, 1.0, -1, "")) > 0.4:
+                    return True
+        return False
 
     def _recent(self, tr: _SignTrack) -> deque:
         while tr.hits and tr.hits[0][0] <= self.frame_no - self.confirm_window:
@@ -235,6 +253,6 @@ class SignTracker:
                 out.append(d)
         return out
 
-    def boxes(self, ts: float, max_age_s: float = 0.6) -> list[tuple[tuple, SignInfo, bool]]:
-        return [(t.box, t.info, t.confirmed) for t in self.tracks.values()
+    def boxes(self, ts: float, max_age_s: float = 0.6) -> list[tuple[tuple, SignInfo, bool, float]]:
+        return [(t.box, t.info, t.confirmed, t.last_conf) for t in self.tracks.values()
                 if t.box and ts - t.last_seen <= max_age_s]

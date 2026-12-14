@@ -117,7 +117,7 @@ def test_board_detect_and_pi4_profile(tmp_path):
     assert c["_board"] == "pi4" and c["models"]["objects"]["path"] == "models/yolo26n_320_ncnn_model"
     assert c["models"]["objects"]["imgsz"] == 320 and c["models"]["signs"]["every_n_frames"] == 3
     assert c["web"]["stream_fps"] == 10
-    assert c["models"]["signs"]["conf"] == 0.5                     # khoá không có trong profile giữ nguyên
+    assert c["models"]["signs"]["iou"] == 0.5                      # khoá không có trong profile giữ nguyên
     assert c["models"]["signs"]["imgsz"] == 512                    # Pi 4: model biển báo bản 512x352
     cfg5 = tmp_path / "pi5.yaml"
     cfg5.write_text("board: pi5\n", encoding="utf-8")
@@ -149,10 +149,13 @@ def test_rejects_corrupted_and_implausible_sentences():
 
 def test_satellites_in_view_from_gsv():
     g = SerialGps("/dev/serial0", 9600)
-    g.feed(nmea_sentence("GPGSV,3,1,11,01,40,083,20,02,17,308,,03,07,344,,04,22,228,"))
-    g.feed(nmea_sentence("GLGSV,2,1,06,65,30,100,25,66,45,200,,67,10,300,,68,05,050,"))
+    """Chỉ đếm vệ tinh có sóng; "11 in view" theo lịch vệ tinh thì trong nhà cũng có."""
+    g.feed(nmea_sentence("GPGSV,2,1,06,01,40,083,20,02,17,308,,03,07,344,31,04,22,228,"))
+    assert g.latest().sats_view == 0                              # nhóm câu chưa đủ
+    g.feed(nmea_sentence("GPGSV,2,2,06,05,40,083,18,06,17,308,"))
+    g.feed(nmea_sentence("GLGSV,1,1,04,65,30,100,25,66,45,200,,67,10,300,,68,05,050,"))
     f = g.latest()
-    assert f.sats_view == 17 and not f.valid and f.to_dict()["sats_view"] == 17
+    assert f.sats_view == 4 and not f.valid and f.to_dict()["sats_view"] == 4
 
 
 def test_configure_turns_gsv_back_on_at_low_rate():
