@@ -180,7 +180,8 @@ DEFAULTS: dict[str, Any] = {
         "favorites": [],
     },
     "voice": {
-        "engine": "auto",           # auto | piper | espeak | none
+        "engine": "auto",           # auto (piper -> pack -> espeak) | piper | pack | espeak | none
+        "voice_pack": "models/voices/vi_pack.zip",   # giọng Piper đọc sẵn cho Pi OS 32-bit
         "piper_model": "models/voices/vi_VN-vais1000-medium.onnx",
         "length_scale": 1.0,
         "volume": 1.0,
@@ -221,7 +222,7 @@ DEFAULTS: dict[str, Any] = {
             "models": {
                 "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
                 # ~2 s mới có 1 lần suy luận biển -> xác nhận 2 trong 3 lần (~2 s); 3/5 cần >= 4 s, xe đã qua biển
-                "signs": {"path": "models/signs_416_ncnn_model", "imgsz": 416, "every_n_frames": 3,
+                "signs": {"path": "models/signs_512x352_ncnn_model", "imgsz": 512, "every_n_frames": 3,
                           "confirm_hits": 2, "confirm_window": 3},
             },
             "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},

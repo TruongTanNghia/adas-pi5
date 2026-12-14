@@ -81,6 +81,8 @@ def distance_phrase(meters: float) -> str:
             return "một ki lô mét"
         return f"{number_to_words(v)} mét"
     km = round(m / 1000.0, 1)
+    if km >= 10:                       # đường dài: "mười hai ki lô mét" dễ nghe hơn "mười hai phẩy ba"
+        return f"{number_to_words(int(km + 0.5))} ki lô mét"
     whole = int(km)
     frac = int(round((km - whole) * 10))
     if frac == 0:

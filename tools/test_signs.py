@@ -4,7 +4,7 @@
     python tools/test_signs.py anh_cua_em/              # thư mục ảnh bất kỳ (.jpg / .png)
     python tools/test_signs.py --raw khung_camera/      # ảnh là khung hình camera/dashcam: đưa nguyên ảnh vào
     python tools/test_signs.py --save ket_qua/          # lưu thêm ảnh có vẽ khung biển nhận được
-    python tools/test_signs.py --board pi4              # thử cấu hình Pi 4 (model 416) trên máy khác
+    python tools/test_signs.py --board pi4              # thử cấu hình Pi 4 (model 512x352) trên máy khác
 
 Mặc định mỗi ảnh được đặt vào khung camera 1280x720 với bề ngang 480 px (như ảnh hiện trên điện thoại
 cầm cách camera vừa phải), rồi cắt vùng tìm biển (roi) và chạy đúng model, kích thước ảnh vào, ngưỡng như
@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from adas.config import load_config, resolve_path  # noqa: E402
 from adas.detector import make_detector  # noqa: E402
+from adas.sign_check import check_signs  # noqa: E402
 from adas.signs import SignCatalog  # noqa: E402
 
 
@@ -92,7 +93,7 @@ def main():
         if not a.raw:
             img = camera_view(img, s.get("roi", [0, 0, 1, 1]), a.width)
         found = []
-        for d in sorted(det(img), key=lambda d: -d.conf):
+        for d in sorted(check_signs(det(img), img, cat), key=lambda d: -d.conf):
             info = cat.lookup(d.label)
             found.append((info, d))
             if a.save:

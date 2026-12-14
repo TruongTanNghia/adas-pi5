@@ -10,7 +10,7 @@ Thiết bị gắn trên xe dùng **GPS + cơ sở dữ liệu điểm cảnh b�
 | **Quá tốc độ 3 mức** | vượt 1–5 km/h: hiện chữ · > 5 km/h: đọc cảnh báo · > 10 km/h: **beep** + đọc; có trễ (hysteresis) và chống lặp |
 | **Nạp dữ liệu** | Script **OpenStreetMap** (Overpass: `maxspeed`, `highway=speed_camera`) cho một tỉnh/thành · nhập/xuất **CSV / GeoJSON** · nút **"+ Camera tại đây"** 1 chạm trên dashboard |
 | **Chỉ đường** | **Miễn phí, không cần key**: bản đồ OpenStreetMap + tìm đường OSRM + tìm địa điểm Nominatim, câu hướng dẫn tiếng Việt. Có Google key thì dùng Google Routes API + Maps JavaScript API. Tự tính lại khi đi lệch |
-| **Giọng nói tiếng Việt offline** | Piper TTS `vi_VN-vais1000-medium` (**kèm sẵn**), dự phòng espeak-ng |
+| **Giọng nói tiếng Việt offline** | Piper TTS `vi_VN-vais1000-medium` (**kèm sẵn**); Pi OS 32-bit dùng kho câu Piper đọc sẵn `vi_pack.zip`, espeak-ng chỉ đọc tên đường lạ |
 | **Màn hình** | Dashboard React: vòng giới hạn tốc độ lớn + nguồn dữ liệu, danh sách cảnh báo phía trước kèm khoảng cách, điểm cảnh báo trên bản đồ. Chạy được **không cần camera** |
 | **Cảnh báo người phía trước**, đèn giao thông | YOLO26n nhận diện người trong vùng làn phía trước, ước lượng khoảng cách và thời gian va chạm → *"Chú ý, có người đi bộ phía trước"*, quá gần thì beep + *"Nguy hiểm! Có người phía trước, phanh ngay!"*. **Bật mặc định** cho người đi bộ (`risk.watch: [pedestrian]`); thêm `vehicle`, `two_wheeler`, `animal` để cảnh báo cả ô tô, xe máy, động vật |
 
@@ -70,7 +70,7 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
 | Khác biệt | Pi 4 | Đã xử lý |
 | --- | --- | --- |
 | UART chân 8/10 | `/dev/ttyAMA0` là của **Bluetooth**; chân 8/10 chỉ có mini-UART (`/dev/ttyS0`) | `./install.sh --uart` thêm `enable_uart=1` + `dtoverlay=disable-bt` → GPS ở `/dev/serial0`; `gps.port: auto` tự chọn đúng. Bluetooth onboard bị tắt → dùng loa jack 3.5 mm / USB / HDMI |
-| CPU chậm hơn Pi 5 khoảng 2–3 lần | Đo trên Pi 4 chạy Raspberry Pi OS **32-bit**: người/xe/đèn ~335 ms, biển báo ~1050 ms mỗi lần, ~2,4 khung/giây | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo bản 416, chạy 1/3 khung, **xác nhận khi thấy 2 trong 3 lần** (thay vì 3/5 – kịp báo trước khi xe chạy qua biển); video lên web 800 px, 10 FPS |
+| CPU chậm hơn Pi 5 khoảng 2–3 lần | Đo trên Pi 4 chạy Raspberry Pi OS **32-bit**: người/xe/đèn ~335 ms, biển báo ~1050 ms mỗi lần, ~2,4 khung/giây | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo bản 512×352, chạy 1/3 khung, **xác nhận khi thấy 2 trong 3 lần** (thay vì 3/5 – kịp báo trước khi xe chạy qua biển); video lên web 800 px, 10 FPS |
 | Camera | Cáp CSI 15 chân chuẩn | Camera Module 2 / 3 dùng bình thường (`picamera2` / `rpicam`) |
 | Cảnh báo tốc độ, camera phạt nguội, CSDL | Gần như không tốn CPU | Không khác Pi 5 – chạy được cả khi không có camera (`--source none`) |
 
@@ -94,7 +94,7 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
    python tools/simulate_drive.py       # mô phỏng toàn bộ luồng cảnh báo, không cần phần cứng
    python tools/gps_monitor.py          # đem ra ngoài trời, chờ "FIX"; cột Hz ≈ 5 là GPS đã cấu hình
    python tools/camera_test.py          # (nếu có camera) FPS + ảnh camera_test.jpg
-   python tools/test_signs.py           # model biển báo trên 36 ảnh mẫu test_images/bien_bao (cách thử trước camera: README trong đó)
+   python tools/test_signs.py           # model biển báo trên 77 ảnh mẫu test_images/bien_bao (cách thử trước camera: README trong đó)
    pytest -q                            # 80 test
    ```
 
@@ -225,8 +225,8 @@ bị; không có dữ liệu kẹt xe.
 
 Repo **kèm sẵn** model biển báo Việt Nam **YOLO11s – 82 lớp** (Hugging Face `star092304/traffic-sign-detection-vietnam-yolo`,
 Apache-2.0): biển tốc độ 10–120 km/h, hết hạn chế, cấm, nguy hiểm, hiệu lệnh, **khu đông dân cư / hết khu đông dân cư**,
-**đường có camera giám sát**… Bản 640 (`models/signs_ncnn_model`) cho Pi 5, bản 416 (`models/signs_416_ncnn_model`)
-tự dùng trên Pi 4. Tự kiểm tra trên 40 ảnh test: recall 0.93 / precision 0.97 (bản 640), 0.88 / 0.98 (bản 416) – chi
+**đường có camera giám sát**… Bản 640 (`models/signs_ncnn_model`) cho Pi 5, bản 512×352 (`models/signs_512x352_ncnn_model`)
+tự dùng trên Pi 4. Tự kiểm tra trên 40 ảnh test: recall 0.93 / precision 0.97 (bản 640) – chi
 tiết trong `models/signs_ncnn_model/MODEL_CARD.md`.
 
 Tên lớp tiếng Anh được ánh xạ sang mã QCVN trong `data/signs_vi.yaml` (mục `aliases`, kiểm tra bởi
@@ -260,6 +260,7 @@ adas-pi5/
 │   ├── osm_import.py           Overpass API -> điểm tốc độ / camera
 │   ├── alerts.py               gom cảnh báo, ưu tiên, quá tốc độ 3 mức
 │   ├── signs.py · vision.py    nhận diện + xác nhận biển báo, đèn giao thông, (va chạm)
+│   ├── sign_check.py           soát lại chữ số, mũi tên, màu nền của biển (nhãn gốc của model có lỗi)
 │   ├── navigation.py           dẫn đường: chiếu GPS lên tuyến, đọc hướng dẫn, tính lại khi lệch
 │   ├── osm_nav.py              chỉ đường miễn phí: OSRM + Nominatim, câu hướng dẫn tiếng Việt
 │   ├── gps.py · geo.py         NMEA / GPS giả lập, hình học địa lý
@@ -272,7 +273,7 @@ adas-pi5/
 │   ├── signs_vi.yaml           ý nghĩa & câu đọc biển báo (QCVN 41:2019)
 │   ├── demo_route.json         tuyến demo (Q.1, TP.HCM – toạ độ gần đúng)
 │   └── demo_points.geojson     8 điểm cảnh báo mẫu dọc tuyến demo
-├── models/                     yolo26n_ncnn_model (416, Pi 5) + yolo26n_320_ncnn_model (Pi 4) + yolo26n.pt + voices/ + signs_ncnn_model / signs_416_ncnn_model (biển báo VN) – kèm sẵn
+├── models/                     yolo26n_ncnn_model (416, Pi 5) + yolo26n_320_ncnn_model (Pi 4) + yolo26n.pt + voices/ + signs_ncnn_model / signs_512x352_ncnn_model (biển báo VN) – kèm sẵn
 ├── tools/                      simulate_drive, import_osm, points, make_demo_points, ui_preview, gps_monitor…
 ├── docs/THUYET_MINH.md         thuyết minh đồ án
 └── tests/                      pytest: test_core.py (v1) + test_road.py (cảnh báo giao thông) + test_gps.py
@@ -290,7 +291,7 @@ Sửa giao diện trên PC: `python tools/ui_preview.py` (engine thật trên tu
 | Giới hạn luôn là "Mặc định" | CSDL trống quanh khu vực → `tools/import_osm.py`, nhập file, hoặc chạy xe qua biển cho camera tự học |
 | Không báo điểm dù ở gần | Điểm có `heading` ngược chiều xe, hoặc lệch > 30° so với hướng đi; xe đứng yên thì hướng GPS chưa có |
 | `import_osm.py` báo 429/504 | Overpass công cộng đang bận – script tự thử lại; tỉnh lớn nên chia nhỏ bằng `--bbox` |
-| pip báo `ResolutionImpossible` … `no matching distributions available for your environment: torch` | Thẻ nhớ đang chạy **Raspberry Pi OS 32-bit** (`getconf LONG_BIT` ra `32`; `uname -m` vẫn báo `aarch64` vì kernel 64-bit). `git pull` rồi chạy lại `./install.sh` – script tự cài **bản gọn**: GPS + cảnh báo tốc độ/camera phạt nguội + camera + AI nhận diện (model NCNN chạy bằng thư viện `ncnn` trực tiếp, kết quả trùng khớp Ultralytics, không cần PyTorch) + giọng espeak + giao diện. Riêng giọng Piper cần Raspberry Pi OS **64-bit** (onnxruntime không có bản 32-bit) |
+| pip báo `ResolutionImpossible` … `no matching distributions available for your environment: torch` | Thẻ nhớ đang chạy **Raspberry Pi OS 32-bit** (`getconf LONG_BIT` ra `32`; `uname -m` vẫn báo `aarch64` vì kernel 64-bit). `git pull` rồi chạy lại `./install.sh` – script tự cài **bản gọn**: GPS + cảnh báo tốc độ/camera phạt nguội + camera + AI nhận diện (model NCNN chạy bằng thư viện `ncnn` trực tiếp, kết quả trùng khớp Ultralytics, không cần PyTorch) + giọng Piper đọc sẵn + giao diện |
 | `ModuleNotFoundError: No module named 'cv2'` (hoặc `ultralytics`) | Bước cài gói Python chưa xong. Bản `torch` trên PyPI kéo theo vài GB thư viện CUDA (`nvidia-*`) vô dụng trên Pi → đầy thẻ / lỗi giữa chừng. `git pull` rồi chạy lại `./install.sh` (bản mới cài torch CPU). Làm tay: `source .venv/bin/activate && pip cache purge && pip uninstall -y torch torchvision && pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt` |
 | Log `picamera2: ...` rồi chuyển `rpicam` | Bình thường – camera vẫn chạy qua `rpicam-vid` |
 | `camera_test.py` báo "chế độ: mặc định libcamera" | Không đọc được danh sách chế độ cảm biến → góc nhìn có thể bị cắt hẹp; gửi kết quả `rpicam-hello --list-cameras` |

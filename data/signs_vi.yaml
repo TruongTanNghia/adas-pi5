@@ -92,6 +92,7 @@ signs:
   P.139:   {name: "Cấm đi thẳng và rẽ phải", type: prohibitory}                     # ?
   X.MOTO-TRAI: {name: "Cấm xe mô tô rẽ trái", type: prohibitory}                   # chưa rõ mã QCVN
   X.HAI-BA-BANH: {name: "Cấm xe hai bánh và ba bánh", type: prohibitory}           # chưa rõ mã QCVN
+  R.302a:  {name: "Hướng phải đi vòng sang phải", type: mandatory}
   R.302b:  {name: "Hướng phải đi vòng sang trái", type: mandatory}
   R.412:   {name: "Làn đường dành riêng cho từng loại xe", type: mandatory, speak: ""}   # ?
   W.202b:  {name: "Nhiều chỗ ngoặt nguy hiểm liên tiếp, chỗ đầu tiên sang phải", type: warning, speak: "Chú ý, nhiều chỗ ngoặt nguy hiểm liên tiếp"}
@@ -103,6 +104,8 @@ signs:
   W.235:   {name: "Đường đôi", type: warning, speak: "Bắt đầu đường đôi"}
   W.239b:  {name: "Chiều cao tĩnh không thực tế", type: warning, speak: "Chú ý, hạn chế chiều cao"}   # ?
   W.244:   {name: "Đoạn đường hay xảy ra tai nạn", type: warning}
+  X.DOC:   {name: "Dốc nguy hiểm", type: warning}
+  X.CHUONG-NGAI: {name: "Đi chậm, chú ý chướng ngại vật", type: warning, speak: "Chú ý, đi chậm"}
   W.246a:  {name: "Chú ý chướng ngại vật", type: warning}                            # ?
   I.408:   {name: "Nơi đỗ xe", type: info, speak: ""}
   I.425:   {name: "Bệnh viện", type: info, speak: ""}
@@ -141,7 +144,7 @@ aliases:
   "Parking": I.408
   "Hospital": I.425
   "Accident area": W.244
-  "Turn Right Only": R.301
+  "Turn Right Only": R.302a      # ảnh của lớp này là mũi tên chéo xuống phải
   "Turn Left": R.301
   "Turn Right": R.301
   "Keep left": R.302b
@@ -166,20 +169,20 @@ aliases:
   "No Parking on Odd Days": P.131b
   "No Parking on Even Days": P.131c
   "Danger": W.233
-  "Double curve first to right": W.202b
-  "Obstacle on the Road": W.246a
+  "Double curve first to right": W.202   # lẫn cả hai chiều ngoặt
+  "Obstacle on the Road": X.CHUONG-NGAI  # lẫn biển "Đi chậm"
   "Traffic light ahead": W.209
   "Sharp Left Turn": W.201a
   "Sharp Right Turn": W.201b
   "Intersection with a Minor Road": W.207
   "Intersection with Equal Roads": W.205
   "Intersection with a Priority Road": W.208
-  "Pedestrian Lane": R.305
+  "Pedestrian Lane": I.423b      # ảnh của lớp này là biển vuông xanh người đi bộ sang ngang
   "Narrow Road Left Side": W.203b
   "Narrow Road Right Side": W.203c
   "Narrow road both sides": W.203a
   "Level Crossing with Barriers": W.210
-  "Steep ascent": W.220
+  "Steep ascent": X.DOC          # lớp này lẫn cả dốc lên và dốc xuống
   "Narrow bridge": W.214
   "Uneven road": W.221a
   "Slippery Road": W.222a

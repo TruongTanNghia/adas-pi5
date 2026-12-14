@@ -1,326 +1,636 @@
 [
  {
-  "file": "01_P130.jpg",
-  "code": "P.130",
-  "name": "Cấm dừng xe và đỗ xe",
-  "class": "No Stopping & No Parking",
-  "min_conf": 0.96,
-  "source": "7806.jpg",
-  "value": null
- },
- {
-  "file": "02_P130.jpg",
-  "code": "P.130",
-  "name": "Cấm dừng xe và đỗ xe",
-  "class": "No Stopping & No Parking",
-  "min_conf": 0.96,
-  "source": "7809.jpg",
-  "value": null
- },
- {
-  "file": "03_P131a.jpg",
-  "code": "P.131a",
-  "name": "Cấm đỗ xe",
-  "class": "No Parking",
-  "min_conf": 0.96,
-  "source": "7422.jpg",
-  "value": null
- },
- {
-  "file": "04_P131a.jpg",
-  "code": "P.131a",
-  "name": "Cấm đỗ xe",
-  "class": "No Parking",
-  "min_conf": 0.95,
-  "source": "7736.jpg",
-  "value": null
- },
- {
-  "file": "05_P131b.jpg",
-  "code": "P.131b",
-  "name": "Cấm đỗ xe vào những ngày lẻ",
-  "class": "No Parking on Odd Days",
-  "min_conf": 0.91,
-  "source": "5284.jpg",
-  "value": null
- },
- {
-  "file": "06_P131c.jpg",
-  "code": "P.131c",
-  "name": "Cấm đỗ xe vào những ngày chẵn",
-  "class": "No Parking on Even Days",
-  "min_conf": 0.93,
-  "source": "5229.jpg",
-  "value": null
- },
- {
-  "file": "07_P127_30.jpg",
+  "file": "01_P127_20.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 30 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 20,
+  "class": "Speed limit 20km/h",
+  "min_conf": 0.94,
+  "source": "3780.jpg"
+ },
+ {
+  "file": "02_P127_30.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 30,
   "class": "Speed limit 30km/h",
-  "min_conf": 0.93,
-  "source": "4124.jpg",
-  "value": 30
+  "min_conf": 0.97,
+  "source": "4397.jpg"
  },
  {
-  "file": "08_P127_40.jpg",
+  "file": "03_P127_30.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 40 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 30,
+  "class": "Speed limit 30km/h",
+  "min_conf": 0.95,
+  "source": "4017.jpg"
+ },
+ {
+  "file": "04_P127_40.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 40,
   "class": "Speed limit 40km/h",
-  "min_conf": 0.96,
-  "source": "8677.jpg",
-  "value": 40
+  "min_conf": 0.94,
+  "source": "1951.jpg"
  },
  {
-  "file": "09_P127_40.jpg",
+  "file": "05_P127_40.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 40 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 40,
   "class": "Speed limit 40km/h",
   "min_conf": 0.95,
-  "source": "8679.jpg",
-  "value": 40
+  "source": "3696.jpg"
  },
  {
-  "file": "10_P127_50.jpg",
+  "file": "06_P127_50.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 50 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 50,
   "class": "Speed limit 50km/h",
   "min_conf": 0.96,
-  "source": "3444.jpg",
-  "value": 50
+  "source": "3625.jpg"
+ },
+ {
+  "file": "07_P127_50.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 50,
+  "class": "Speed limit 50km/h",
+  "min_conf": 0.96,
+  "source": "3623.jpg"
+ },
+ {
+  "file": "08_P127_60.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 60,
+  "class": "Speed limit 60km/h",
+  "min_conf": 0.91,
+  "source": "7996.jpg"
+ },
+ {
+  "file": "09_P127_60.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 60,
+  "class": "Speed limit 60km/h",
+  "min_conf": 0.94,
+  "source": "3745.jpg"
+ },
+ {
+  "file": "10_P127_70.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 70,
+  "class": "Speed limit 70km/h",
+  "min_conf": 0.92,
+  "source": "3867.jpg"
  },
  {
   "file": "11_P127_70.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 70 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 70,
   "class": "Speed limit 70km/h",
-  "min_conf": 0.93,
-  "source": "3855.jpg",
-  "value": 70
+  "min_conf": 0.91,
+  "source": "3850.jpg"
  },
  {
-  "file": "12_P127_70.jpg",
+  "file": "12_P127_80.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 70 km/h",
-  "class": "Speed limit 70km/h",
-  "min_conf": 0.93,
-  "source": "3842.jpg",
-  "value": 70
+  "name": "Tốc độ tối đa cho phép",
+  "value": 80,
+  "class": "Speed limit 80km/h",
+  "min_conf": 0.94,
+  "source": "3971.jpg"
  },
  {
   "file": "13_P127_80.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 80 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 80,
   "class": "Speed limit 80km/h",
-  "min_conf": 0.94,
-  "source": "3943.jpg",
-  "value": 80
+  "min_conf": 0.93,
+  "source": "3943.jpg"
  },
  {
   "file": "14_P127_90.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 90 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 90,
   "class": "Speed limit 90km/h",
-  "min_conf": 0.94,
-  "source": "4118.jpg",
-  "value": 90
+  "min_conf": 0.95,
+  "source": "4039.jpg"
  },
  {
   "file": "15_P127_90.jpg",
   "code": "P.127",
-  "name": "Tốc độ tối đa cho phép 90 km/h",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 90,
   "class": "Speed limit 90km/h",
   "min_conf": 0.94,
-  "source": "4065.jpg",
-  "value": 90
+  "source": "4081.jpg"
  },
  {
-  "file": "16_DP127.jpg",
+  "file": "16_P127_100.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 100,
+  "class": "Speed limit 100km/h",
+  "min_conf": 0.94,
+  "source": "3301.jpg"
+ },
+ {
+  "file": "17_P127_110.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 110,
+  "class": "Speed limit 110km/h",
+  "min_conf": 0.94,
+  "source": "4332.jpg"
+ },
+ {
+  "file": "18_P127_110.jpg",
+  "code": "P.127",
+  "name": "Tốc độ tối đa cho phép",
+  "value": 110,
+  "class": "Speed limit 110km/h",
+  "min_conf": 0.93,
+  "source": "4348.jpg"
+ },
+ {
+  "file": "19_DP127.jpg",
   "code": "DP.127",
   "name": "Hết tốc độ tối đa cho phép",
   "class": "End of 50km/h speed limit",
-  "min_conf": 0.94,
-  "source": "9472.jpg",
-  "value": null
+  "min_conf": 0.95,
+  "source": "9460.jpg"
  },
  {
-  "file": "17_P123a.jpg",
+  "file": "20_DP135.jpg",
+  "code": "DP.135",
+  "name": "Hết tất cả các lệnh cấm",
+  "class": "End of all prohibition",
+  "min_conf": 0.92,
+  "source": "9551.jpg"
+ },
+ {
+  "file": "21_P130.jpg",
+  "code": "P.130",
+  "name": "Cấm dừng xe và đỗ xe",
+  "class": "No Stopping & No Parking",
+  "min_conf": 0.94,
+  "source": "1106.jpg"
+ },
+ {
+  "file": "22_P130.jpg",
+  "code": "P.130",
+  "name": "Cấm dừng xe và đỗ xe",
+  "class": "No Stopping & No Parking",
+  "min_conf": 0.92,
+  "source": "8102.jpg"
+ },
+ {
+  "file": "23_P131a.jpg",
+  "code": "P.131a",
+  "name": "Cấm đỗ xe",
+  "class": "No Parking",
+  "min_conf": 0.92,
+  "source": "2614.jpg"
+ },
+ {
+  "file": "24_P131a.jpg",
+  "code": "P.131a",
+  "name": "Cấm đỗ xe",
+  "class": "No Parking",
+  "min_conf": 0.92,
+  "source": "7306.jpg"
+ },
+ {
+  "file": "25_P131b.jpg",
+  "code": "P.131b",
+  "name": "Cấm đỗ xe vào những ngày lẻ",
+  "class": "No Parking on Odd Days",
+  "min_conf": 0.94,
+  "source": "5290.jpg"
+ },
+ {
+  "file": "26_P131c.jpg",
+  "code": "P.131c",
+  "name": "Cấm đỗ xe vào những ngày chẵn",
+  "class": "No Parking on Even Days",
+  "min_conf": 0.93,
+  "source": "5225.jpg"
+ },
+ {
+  "file": "27_P123a.jpg",
   "code": "P.123a",
   "name": "Cấm rẽ trái",
   "class": "No Left Turn",
-  "min_conf": 0.93,
-  "source": "1436.jpg",
-  "value": null
+  "min_conf": 0.89,
+  "source": "1313.jpg"
  },
  {
-  "file": "18_P123b.jpg",
-  "code": "P.123b",
-  "name": "Cấm rẽ phải",
-  "class": "No Right Turn",
-  "min_conf": 0.93,
-  "source": "0838.jpg",
-  "value": null
- },
- {
-  "file": "19_P123b.jpg",
+  "file": "28_P123b.jpg",
   "code": "P.123b",
   "name": "Cấm rẽ phải",
   "class": "No Right Turn",
   "min_conf": 0.92,
-  "source": "0748.jpg",
-  "value": null
+  "source": "0748.jpg"
  },
  {
-  "file": "20_P124a.jpg",
+  "file": "29_P123b.jpg",
+  "code": "P.123b",
+  "name": "Cấm rẽ phải",
+  "class": "No Right Turn",
+  "min_conf": 0.85,
+  "source": "1498.jpg"
+ },
+ {
+  "file": "30_P124a.jpg",
   "code": "P.124a",
   "name": "Cấm quay đầu xe",
   "class": "No U-Turn",
   "min_conf": 0.96,
-  "source": "7547.jpg",
-  "value": null
+  "source": "6680.jpg"
  },
  {
-  "file": "21_P124a.jpg",
+  "file": "31_P124a.jpg",
   "code": "P.124a",
   "name": "Cấm quay đầu xe",
   "class": "No U-Turn",
-  "min_conf": 0.96,
-  "source": "7565.jpg",
-  "value": null
+  "min_conf": 0.9,
+  "source": "6283.jpg"
  },
  {
-  "file": "22_P125.jpg",
+  "file": "32_P103c.jpg",
+  "code": "P.103c",
+  "name": "Cấm xe ô tô rẽ trái",
+  "class": "No left turn for cars",
+  "min_conf": 0.94,
+  "source": "6614.jpg"
+ },
+ {
+  "file": "33_P103b.jpg",
+  "code": "P.103b",
+  "name": "Cấm xe ô tô rẽ phải",
+  "class": "P.103b",
+  "min_conf": 0.95,
+  "source": "7960.jpg"
+ },
+ {
+  "file": "34_P124b.jpg",
+  "code": "P.124b",
+  "name": "Cấm xe ô tô quay đầu",
+  "class": "No U-Turn for Cars",
+  "min_conf": 0.88,
+  "source": "8159.jpg"
+ },
+ {
+  "file": "35_P124e.jpg",
+  "code": "P.124e",
+  "name": "Cấm xe ô tô rẽ trái và quay đầu xe",
+  "class": "No U-Turn and Left Turn for Cars",
+  "min_conf": 0.91,
+  "source": "5115.jpg"
+ },
+ {
+  "file": "36_P139.jpg",
+  "code": "P.139",
+  "name": "Cấm đi thẳng và rẽ phải",
+  "class": "No Straight and Right Turn",
+  "min_conf": 0.93,
+  "source": "1590.jpg"
+ },
+ {
+  "file": "37_P137.jpg",
+  "code": "P.137",
+  "name": "Cấm rẽ trái và rẽ phải",
+  "class": "No Left or Right Turn",
+  "min_conf": 0.92,
+  "source": "5000.jpg"
+ },
+ {
+  "file": "38_P102.jpg",
+  "code": "P.102",
+  "name": "Cấm đi ngược chiều",
+  "class": "No Entry",
+  "min_conf": 0.91,
+  "source": "6305.jpg"
+ },
+ {
+  "file": "39_R122.jpg",
+  "code": "R.122",
+  "name": "Dừng lại",
+  "class": "Stop",
+  "min_conf": 0.94,
+  "source": "3489.jpg"
+ },
+ {
+  "file": "40_R122.jpg",
+  "code": "R.122",
+  "name": "Dừng lại",
+  "class": "Stop",
+  "min_conf": 0.94,
+  "source": "3520.jpg"
+ },
+ {
+  "file": "41_P125.jpg",
   "code": "P.125",
   "name": "Cấm vượt",
   "class": "No Overtaking",
   "min_conf": 0.95,
-  "source": "5659.jpg",
-  "value": null
+  "source": "9993.jpg"
  },
  {
-  "file": "23_P128.jpg",
+  "file": "42_P128.jpg",
   "code": "P.128",
   "name": "Cấm sử dụng còi",
   "class": "No Horns",
-  "min_conf": 0.98,
-  "source": "6456.jpg",
-  "value": null
+  "min_conf": 0.9,
+  "source": "5493.jpg"
  },
  {
-  "file": "24_P128.jpg",
-  "code": "P.128",
-  "name": "Cấm sử dụng còi",
-  "class": "No Horns",
-  "min_conf": 0.94,
-  "source": "5974.jpg",
-  "value": null
+  "file": "43_P103a.jpg",
+  "code": "P.103a",
+  "name": "Cấm xe ô tô",
+  "class": "No Cars",
+  "min_conf": 0.92,
+  "source": "6448.jpg"
  },
  {
-  "file": "25_W224.jpg",
-  "code": "W.224",
-  "name": "Đường người đi bộ cắt ngang",
-  "class": "Pedestrian Crossing",
-  "min_conf": 0.95,
-  "source": "8683.jpg",
-  "value": null
+  "file": "44_P106a.jpg",
+  "code": "P.106a",
+  "name": "Cấm xe ô tô tải",
+  "class": "No Trucks",
+  "min_conf": 0.9,
+  "source": "1855.jpg"
  },
  {
-  "file": "26_W224.jpg",
-  "code": "W.224",
-  "name": "Đường người đi bộ cắt ngang",
-  "class": "Pedestrian Crossing",
-  "min_conf": 0.95,
-  "source": "8694.jpg",
-  "value": null
+  "file": "45_P104.jpg",
+  "code": "P.104",
+  "name": "Cấm xe mô tô",
+  "class": "No Moto",
+  "min_conf": 0.93,
+  "source": "8461.jpg"
  },
  {
-  "file": "27_W225.jpg",
-  "code": "W.225",
-  "name": "Trẻ em",
-  "class": "Children Crossing",
-  "min_conf": 0.95,
-  "source": "7905.jpg",
-  "value": null
+  "file": "46_XHAIBABANH.jpg",
+  "code": "X.HAI-BA-BANH",
+  "name": "Cấm xe hai bánh và ba bánh",
+  "class": "No Two or Three-wheeled Vehicles",
+  "min_conf": 0.9,
+  "source": "1981.jpg"
  },
  {
-  "file": "28_W225.jpg",
-  "code": "W.225",
-  "name": "Trẻ em",
-  "class": "Children Crossing",
-  "min_conf": 0.95,
-  "source": "8238.jpg",
-  "value": null
- },
- {
-  "file": "29_R420.jpg",
+  "file": "47_R420.jpg",
   "code": "R.420",
   "name": "Bắt đầu khu đông dân cư",
   "class": "Residential area",
   "min_conf": 0.93,
-  "source": "9704.jpg",
-  "value": null
+  "source": "9678.jpg"
  },
  {
-  "file": "30_R421.jpg",
+  "file": "48_R421.jpg",
   "code": "R.421",
   "name": "Hết khu đông dân cư",
   "class": "sparsely populated area",
-  "min_conf": 0.94,
-  "source": "9854.jpg",
-  "value": null
+  "min_conf": 0.93,
+  "source": "9888.jpg"
  },
  {
-  "file": "31_W209.jpg",
+  "file": "49_W224.jpg",
+  "code": "W.224",
+  "name": "Đường người đi bộ cắt ngang",
+  "class": "Pedestrian Crossing",
+  "min_conf": 0.93,
+  "source": "6164.jpg"
+ },
+ {
+  "file": "50_W224.jpg",
+  "code": "W.224",
+  "name": "Đường người đi bộ cắt ngang",
+  "class": "Pedestrian Crossing",
+  "min_conf": 0.91,
+  "source": "0909.jpg"
+ },
+ {
+  "file": "51_W225.jpg",
+  "code": "W.225",
+  "name": "Trẻ em",
+  "class": "Children Crossing",
+  "min_conf": 0.93,
+  "source": "6670.jpg"
+ },
+ {
+  "file": "52_W225.jpg",
+  "code": "W.225",
+  "name": "Trẻ em",
+  "class": "Children Crossing",
+  "min_conf": 0.92,
+  "source": "7888.jpg"
+ },
+ {
+  "file": "53_W209.jpg",
   "code": "W.209",
   "name": "Giao nhau có tín hiệu đèn",
   "class": "Traffic light ahead",
+  "min_conf": 0.92,
+  "source": "5583.jpg"
+ },
+ {
+  "file": "54_W222a.jpg",
+  "code": "W.222a",
+  "name": "Đường trơn",
+  "class": "Slippery Road",
+  "min_conf": 0.92,
+  "source": "10031.jpg"
+ },
+ {
+  "file": "55_W245a.jpg",
+  "code": "W.245a",
+  "name": "Đi chậm",
+  "class": "Slow Down",
+  "min_conf": 0.91,
+  "source": "2950.jpg"
+ },
+ {
+  "file": "56_W233.jpg",
+  "code": "W.233",
+  "name": "Nguy hiểm khác",
+  "class": "Danger",
+  "min_conf": 0.95,
+  "source": "6597.jpg"
+ },
+ {
+  "file": "57_W244.jpg",
+  "code": "W.244",
+  "name": "Đoạn đường hay xảy ra tai nạn",
+  "class": "Accident area",
+  "min_conf": 0.9,
+  "source": "9691.jpg"
+ },
+ {
+  "file": "58_W201a.jpg",
+  "code": "W.201a",
+  "name": "Chỗ ngoặt nguy hiểm vòng bên trái",
+  "class": "Sharp Left Turn",
+  "min_conf": 0.91,
+  "source": "6172.jpg"
+ },
+ {
+  "file": "59_W201b.jpg",
+  "code": "W.201b",
+  "name": "Chỗ ngoặt nguy hiểm vòng bên phải",
+  "class": "Sharp Right Turn",
+  "min_conf": 0.91,
+  "source": "6210.jpg"
+ },
+ {
+  "file": "60_W202.jpg",
+  "code": "W.202",
+  "name": "Nhiều chỗ ngoặt nguy hiểm liên tiếp",
+  "class": "Double curve first to right",
+  "min_conf": 0.91,
+  "source": "5549.jpg"
+ },
+ {
+  "file": "61_W205.jpg",
+  "code": "W.205",
+  "name": "Đường giao nhau",
+  "class": "Intersection with Equal Roads",
   "min_conf": 0.94,
-  "source": "8500.jpg",
-  "value": null
+  "source": "8637.jpg"
  },
  {
-  "file": "32_W209.jpg",
-  "code": "W.209",
-  "name": "Giao nhau có tín hiệu đèn",
-  "class": "Traffic light ahead",
+  "file": "62_W210.jpg",
+  "code": "W.210",
+  "name": "Giao nhau với đường sắt có rào chắn",
+  "class": "Level Crossing with Barriers",
+  "min_conf": 0.93,
+  "source": "8304.jpg"
+ },
+ {
+  "file": "63_XDOC.jpg",
+  "code": "X.DOC",
+  "name": "Dốc nguy hiểm",
+  "class": "Steep ascent",
+  "min_conf": 0.91,
+  "source": "9171.jpg"
+ },
+ {
+  "file": "64_W214.jpg",
+  "code": "W.214",
+  "name": "Cầu hẹp",
+  "class": "Narrow bridge",
+  "min_conf": 0.93,
+  "source": "8903.jpg"
+ },
+ {
+  "file": "65_W203a.jpg",
+  "code": "W.203a",
+  "name": "Đường bị hẹp cả hai bên",
+  "class": "Narrow road both sides",
+  "min_conf": 0.93,
+  "source": "10082.jpg"
+ },
+ {
+  "file": "66_W203c.jpg",
+  "code": "W.203c",
+  "name": "Đường bị hẹp về phía phải",
+  "class": "Narrow Road Right Side",
+  "min_conf": 0.93,
+  "source": "9230.jpg"
+ },
+ {
+  "file": "67_W235.jpg",
+  "code": "W.235",
+  "name": "Đường đôi",
+  "class": "Dual carriageway",
+  "min_conf": 0.91,
+  "source": "4798.jpg"
+ },
+ {
+  "file": "68_W239b.jpg",
+  "code": "W.239b",
+  "name": "Chiều cao tĩnh không thực tế",
+  "class": "Low Clearance",
+  "min_conf": 0.92,
+  "source": "7479.jpg"
+ },
+ {
+  "file": "69_R302b.jpg",
+  "code": "R.302b",
+  "name": "Hướng phải đi vòng sang trái",
+  "class": "Keep left",
   "min_conf": 0.94,
-  "source": "5392.jpg",
-  "value": null
+  "source": "7613.jpg"
  },
  {
-  "file": "33_DP135.jpg",
-  "code": "DP.135",
-  "name": "Hết tất cả các lệnh cấm",
-  "class": "End of all prohibition",
-  "min_conf": 0.96,
-  "source": "8442.jpg",
-  "value": null
- },
- {
-  "file": "34_CAMGS.jpg",
-  "code": "CAM.GS",
-  "name": "Đường có camera giám sát",
-  "class": "Road with Surveillance Camera",
-  "min_conf": 0.86,
-  "source": "1322.jpg",
-  "value": null
- },
- {
-  "file": "35_R122.jpg",
-  "code": "R.122",
-  "name": "Dừng lại (STOP)",
-  "class": "Stop",
+  "file": "70_R301.jpg",
+  "code": "R.301",
+  "name": "Hướng đi phải theo",
+  "class": "Turn Left",
   "min_conf": 0.94,
-  "source": "3546.jpg",
-  "value": null
+  "source": "8791.jpg"
  },
  {
-  "file": "36_R122.jpg",
-  "code": "R.122",
-  "name": "Dừng lại (STOP)",
-  "class": "Stop",
+  "file": "71_R301.jpg",
+  "code": "R.301",
+  "name": "Hướng đi phải theo",
+  "class": "Turn Right",
   "min_conf": 0.94,
-  "source": "3509.jpg",
-  "value": null
+  "source": "7746.jpg"
+ },
+ {
+  "file": "72_R303.jpg",
+  "code": "R.303",
+  "name": "Nơi giao nhau chạy theo vòng xuyến",
+  "class": "Roundabout",
+  "min_conf": 0.95,
+  "source": "8719.jpg"
+ },
+ {
+  "file": "73_I407a.jpg",
+  "code": "I.407a",
+  "name": "Đường một chiều",
+  "class": "One way street",
+  "min_conf": 0.94,
+  "source": "7291.jpg"
+ },
+ {
+  "file": "74_I409.jpg",
+  "code": "I.409",
+  "name": "Chỗ quay xe",
+  "class": "U-Turn Area",
+  "min_conf": 0.92,
+  "source": "9960.jpg"
+ },
+ {
+  "file": "75_I408.jpg",
+  "code": "I.408",
+  "name": "Nơi đỗ xe",
+  "class": "Parking",
+  "min_conf": 0.93,
+  "source": "4625.jpg"
+ },
+ {
+  "file": "76_I434a.jpg",
+  "code": "I.434a",
+  "name": "Bến xe buýt",
+  "class": "Bus Stop",
+  "min_conf": 0.85,
+  "source": "7841.jpg"
+ },
+ {
+  "file": "77_I423b.jpg",
+  "code": "I.423b",
+  "name": "Đường người đi bộ sang ngang",
+  "class": "Pedestrian Lane",
+  "min_conf": 0.92,
+  "source": "5246.jpg"
  }
 ]

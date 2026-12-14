@@ -58,6 +58,18 @@ def resolve_model_path(path: str) -> str | None:
     return None
 
 
+def exported_size(path: str) -> list[int] | None:
+    """Model NCNN có cỡ ảnh vào cố định [cao, rộng], ghi trong metadata.yaml. Đưa ảnh cỡ khác (kể cả ảnh vuông
+    vào model chữ nhật) thì toạ độ và cả loại biển đều sai, nên phải dùng đúng cỡ này."""
+    import yaml
+
+    meta = Path(path) / "metadata.yaml"
+    if not meta.is_file():
+        return None
+    size = (yaml.safe_load(meta.read_text(encoding="utf-8")) or {}).get("imgsz")
+    return list(hw(size)) if size else None
+
+
 class YoloDetector:
     def __init__(self, path: str, imgsz: int = 640, conf: float = 0.35, iou: float = 0.5,
                  classes: list[int] | None = None):
@@ -69,10 +81,10 @@ class YoloDetector:
         self.path = resolved
         self.model = YOLO(resolved, task="detect")
         self.names: dict[int, str] = dict(self.model.names)
-        self.imgsz, self.conf, self.iou = int(imgsz), float(conf), float(iou)
+        self.imgsz, self.conf, self.iou = exported_size(resolved) or int(imgsz), float(conf), float(iou)
         self.classes = classes
         self.last_ms = 0.0
-        log.info("Đã nạp model %s (%d lớp, imgsz=%d)", resolved, len(self.names), self.imgsz)
+        log.info("Đã nạp model %s (%d lớp, imgsz=%s)", resolved, len(self.names), self.imgsz)
 
     def class_ids(self, labels) -> list[int]:
         wanted = set(labels)
@@ -117,15 +129,23 @@ def nms(boxes: np.ndarray, scores: np.ndarray, iou: float) -> list[int]:
     return keep
 
 
-def letterbox(image: np.ndarray, size: int) -> tuple[np.ndarray, float, int, int]:
-    """Thu nhỏ giữ tỉ lệ + đệm xám 114 thành ảnh vuông size x size (giống Ultralytics)."""
+def hw(size) -> tuple[int, int]:
+    """Cỡ ảnh vào của model: 416 hoặc [cao, rộng] -> (cao, rộng)."""
+    if isinstance(size, (list, tuple)):
+        return int(size[0]), int(size[-1])
+    return int(size), int(size)
+
+
+def letterbox(image: np.ndarray, size) -> tuple[np.ndarray, float, int, int]:
+    """Thu nhỏ giữ tỉ lệ + đệm xám 114 thành ảnh đúng cỡ model (giống Ultralytics). size: số hoặc (cao, rộng)."""
     import cv2
 
     h, w = image.shape[:2]
-    r = min(size / h, size / w)
+    H, W = hw(size)
+    r = min(H / h, W / w)
     nw, nh = int(round(w * r)), int(round(h * r))
-    top, left = int(round((size - nh) / 2 - 0.1)), int(round((size - nw) / 2 - 0.1))
-    canvas = np.full((size, size, 3), 114, np.uint8)
+    top, left = int(round((H - nh) / 2 - 0.1)), int(round((W - nw) / 2 - 0.1))
+    canvas = np.full((H, W, 3), 114, np.uint8)
     canvas[top:top + nh, left:left + nw] = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
     return canvas, r, left, top
 
@@ -150,7 +170,8 @@ class NcnnDetector:
         self.names: dict[int, str] = {int(k): str(v) for k, v in (meta.get("names") or {}).items()}
         msz = meta.get("imgsz")
         # NCNN xuất với kích thước cố định -> dùng đúng kích thước lúc export (sai size = sai toạ độ)
-        self.imgsz = int(msz[0] if isinstance(msz, (list, tuple)) else msz or imgsz)
+        mh, mw = hw(msz or imgsz)
+        self.imgsz = mh if mh == mw else (mh, mw)
         self.end2end = bool(meta.get("end2end"))
         self.conf, self.iou, self.classes = float(conf), float(iou), classes
         self.net = ncnn.Net()
@@ -161,7 +182,8 @@ class NcnnDetector:
         self._ncnn = ncnn
         self.path = str(d)
         self.last_ms = 0.0
-        log.info("Đã nạp model %s bằng ncnn (không PyTorch) – %d lớp, imgsz=%d", d, len(self.names), self.imgsz)
+        log.info("Đã nạp model %s bằng ncnn (không PyTorch) – %d lớp, ảnh vào %dx%d",
+                 d, len(self.names), mw, mh)
 
     def class_ids(self, labels) -> list[int]:
         wanted = set(labels)
@@ -343,7 +365,8 @@ class ProcessNcnnDetector:
         import cv2
 
         h, w = image.shape[:2]
-        s = self.imgsz / max(h, w)
+        mh, mw = hw(self.imgsz)
+        s = min(mh / h, mw / w)
         if s < 0.9:      # thu trước đúng như letterbox (cùng cỡ, cùng nội suy) -> ít dữ liệu qua ống: 2,7 MB -> ~0,2 MB
             image = cv2.resize(image, (int(round(w * s)), int(round(h * s))), interpolation=cv2.INTER_LINEAR)
         msg = ("run", self._key, np.ascontiguousarray(image), self.classes)

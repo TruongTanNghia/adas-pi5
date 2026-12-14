@@ -1,4 +1,4 @@
-"""Giọng nói tiếng Việt offline: Piper (tự nhiên) -> espeak-ng (dự phòng) -> chỉ ghi log.
+"""Giọng nói tiếng Việt offline: Piper (tự nhiên) -> kho giọng Piper đọc sẵn (Pi OS 32-bit) -> espeak-ng -> chỉ ghi log.
 
 - Hàng đợi ưu tiên: cảnh báo an toàn (priority 0–1: nguy hiểm, người phía trước, quá tốc độ nhiều) cắt ngang câu
   kém gấp hơn đang đọc (dẫn đường, mốc 500 m…); câu bị cắt được đọc lại ngay sau nếu còn hạn.
@@ -91,11 +91,21 @@ def make_engine(vcfg: dict):
             return PiperEngine(mp, vcfg.get("length_scale", 1.0), vcfg.get("volume", 1.0))
         except Exception as e:
             errors.append(f"piper: {e}")
-    if kind in ("auto", "espeak"):
+    espeak = None
+    if kind in ("auto", "pack", "espeak"):
         try:
-            return EspeakEngine(vcfg.get("espeak_voice", "vi"), vcfg.get("espeak_speed", 150))
+            espeak = EspeakEngine(vcfg.get("espeak_voice", "vi"), vcfg.get("espeak_speed", 150))
         except Exception as e:
             errors.append(f"espeak: {e}")
+    if kind in ("auto", "pack"):
+        try:
+            from .voice_pack import PackEngine
+            return PackEngine(resolve_path(vcfg.get("voice_pack", "models/voices/vi_pack.zip")), espeak,
+                              vcfg.get("volume", 1.0))
+        except Exception as e:
+            errors.append(f"kho giọng: {e}")
+    if espeak is not None:
+        return espeak
     if errors:
         log.warning("Không có bộ đọc giọng nói (%s) – chỉ hiển thị chữ", "; ".join(errors))
     return NullEngine()
@@ -193,7 +203,8 @@ class Speaker(threading.Thread):
         threading.Thread(target=work, name="tts-prewarm", daemon=True).start()
 
     def _path_for(self, text: str) -> Path:
-        h = hashlib.sha1(f"{self.engine.name}|{text}".encode("utf-8")).hexdigest()[:16]
+        tag = getattr(self.engine, "cache_tag", self.engine.name)     # đổi kho giọng -> không dùng lại WAV cũ
+        h = hashlib.sha1(f"{tag}|{text}".encode("utf-8")).hexdigest()[:16]
         return self.cache / f"{h}.wav"
 
     def _render(self, text: str) -> Path | None:

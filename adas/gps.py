@@ -18,7 +18,7 @@ import time
 from collections import deque
 from dataclasses import asdict, dataclass, replace
 
-from .geo import interpolate_along
+from .geo import haversine_m, interpolate_along
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +93,58 @@ def plausible(lat: float, lon: float) -> bool:
     """Tọa độ hợp lệ: trong phạm vi Trái Đất và không phải (0, 0) – vị trí rỗng của module chưa định vị."""
     return (math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90 and abs(lon) <= 180
             and not (abs(lat) < 1e-6 and abs(lon) < 1e-6))
+
+
+class FixFilter:
+    """Làm sạch vị trí GPS trước khi cảnh báo / dẫn đường / tự học biển dùng tới.
+
+    - Xe đứng yên: GPS vẫn trôi vài mét và báo 1–3 km/h -> giữ nguyên vị trí, hướng, tốc độ 0.
+    - Điểm nhảy bất thường (sóng dội nhà cao tầng): xa hơn mức xe có thể đi được -> bỏ; nếu các điểm sau vẫn
+      nhất quán ở chỗ mới suốt `jump_hold_s` thì đó là vị trí đúng (vd vừa ra khỏi hầm) -> nhận.
+    """
+
+    def __init__(self, stop_kmh=1.5, go_kmh=3.5, leave_m=15.0, jump_margin_m=25.0, jump_hold_s=2.0):
+        self.stop_kmh, self.go_kmh, self.leave_m = stop_kmh, go_kmh, leave_m
+        self.jump_margin_m, self.jump_hold_s = jump_margin_m, jump_hold_s
+        self.jumps = 0                                  # số điểm nhảy đã bỏ
+        self.reset()
+
+    def reset(self) -> None:
+        self._pos = None
+        self._t = 0.0
+        self._still = False
+        self._cand = None                               # (vị trí, lúc nhận, lúc bắt đầu) của chỗ mới đang nghi ngờ
+
+    def _reach(self, dt: float, kmh: float) -> float:
+        return self.jump_margin_m + (kmh / 3.6 + 5.0) * 1.5 * dt
+
+    def update(self, lat: float, lon: float, kmh: float, now: float):
+        """-> (lat, lon, đứng yên?) hoặc None nếu điểm này phải bỏ."""
+        new = (lat, lon)
+        if self._pos is None or now - self._t > 10.0:   # vừa có tín hiệu / mất sóng lâu: không có gì để so
+            self._pos, self._t, self._cand, self._still = new, now, None, kmh < self.stop_kmh
+            return lat, lon, self._still
+        if haversine_m(*self._pos, lat, lon) > self._reach(now - self._t, kmh):
+            c = self._cand
+            if c is None or haversine_m(*c[0], lat, lon) > self._reach(now - c[1], kmh):
+                self._cand = (new, now, now)
+                self.jumps += 1
+                return None
+            self._cand = (new, now, c[2])
+            if now - c[2] < self.jump_hold_s:
+                self.jumps += 1
+                return None
+            self._still = False                         # chỗ mới ổn định -> chấp nhận
+        self._cand = None
+        if self._still:
+            if kmh < self.go_kmh and haversine_m(*self._pos, lat, lon) < self.leave_m:
+                self._t = now
+                return (*self._pos, True)
+            self._still = False
+        elif kmh < self.stop_kmh:
+            self._still = True
+        self._pos, self._t = new, now
+        return lat, lon, self._still
 
 
 class RateMeter:
@@ -181,6 +233,7 @@ class SerialGps(BaseGps):
         self._speed_ema: float | None = None
         self._rate = RateMeter()
         self._sv: dict[str, tuple[int, float]] = {}   # hệ vệ tinh (GP, GL, GA, GB…) -> (số vệ tinh thấy, lúc nhận)
+        self._filter = FixFilter()
         self.bad_lines = 0                            # câu sai checksum / tọa độ vô lý đã bỏ qua
 
     def start(self):
@@ -296,7 +349,9 @@ class SerialGps(BaseGps):
                 log.warning("GPS %s lỗi (%s) – dò lại sau 2s", port, e)
                 time.sleep(2.0)
 
-    def feed(self, line: str, pynmea2=None) -> None:
+    MIN_SATS, MAX_HDOP = 4, 12.0      # dưới mức này vị trí lệch tới cả trăm mét -> coi như chưa định vị
+
+    def feed(self, line: str, pynmea2=None, now: float | None = None) -> None:
         """Xử lý một câu NMEA (tách riêng để test được).
 
         Chỉ nhận câu đúng checksum: UART bị nhiễu, rơi byte hoặc bị console Linux đọc chung làm câu bị cắt/ghép,
@@ -312,10 +367,11 @@ class SerialGps(BaseGps):
             self.bad_lines += 1
             return
         st = msg.sentence_type
+        now = time.monotonic() if now is None else now
         with self._lock:
             f = self._fix
             if st == "RMC":
-                self._rate.tick(time.monotonic())
+                self._rate.tick(now)
                 valid = getattr(msg, "status", "V") == "A"
                 try:
                     lat, lon = float(msg.latitude), float(msg.longitude)
@@ -324,16 +380,25 @@ class SerialGps(BaseGps):
                 if valid and not plausible(lat, lon):
                     self.bad_lines += 1
                     valid = False
+                if valid and (0 < f.sats < self.MIN_SATS or (f.hdop or 0.0) > self.MAX_HDOP):
+                    valid = False
                 if valid:
                     spd = float(msg.spd_over_grnd or 0.0) * 1.852
-                    self._speed_ema = spd if self._speed_ema is None else 0.6 * spd + 0.4 * self._speed_ema
+                    good = self._filter.update(lat, lon, spd, now)
+                    if good is None:
+                        return                         # điểm nhảy: giữ vị trí cũ, quá 3 s thì latest() báo mất fix
+                    lat, lon, still = good
+                    if still:
+                        spd = 0.0
+                    self._speed_ema = spd if self._speed_ema is None or still else 0.6 * spd + 0.4 * self._speed_ema
                     heading = f.heading
                     if msg.true_course not in (None, "") and spd > 3.0:
                         heading = float(msg.true_course)
                     self._fix = GpsFix(lat=lat, lon=lon,
                                        speed_kmh=self._speed_ema, heading=heading, sats=f.sats,
-                                       hdop=f.hdop, valid=True, ts=time.monotonic(), source=self.source)
+                                       hdop=f.hdop, valid=True, ts=now, source=self.source)
                 else:
+                    self._speed_ema = None
                     self._fix = GpsFix(**{**asdict(f), "valid": False})
             elif st == "GGA":
                 try:

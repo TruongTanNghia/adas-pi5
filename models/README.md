@@ -7,7 +7,7 @@
 | `yolo26n.pt` | Bản gốc PyTorch của YOLO26n – để xuất lại NCNN với imgsz khác mà không cần mạng: `python tools/export_models.py --imgsz 320` | ✅ |
 | `voices/vi_VN-vais1000-medium.onnx` (+ `.onnx.json`) | Giọng đọc tiếng Việt Piper (offline, cần `piper-tts >= 1.5`) | ✅ |
 | `signs_ncnn_model/` | **Model biển báo Việt Nam** – YOLO11s 82 lớp (biển tốc độ 10–120, cấm, nguy hiểm, khu đông dân cư, đường có camera giám sát…), lấy từ Hugging Face `star092304/traffic-sign-detection-vietnam-yolo` – xem `MODEL_CARD.md` | ✅ |
-| `signs_416_ncnn_model/` | Cùng model, xuất ở 416 – tự dùng trên **Raspberry Pi 4** | ✅ |
+| `signs_512x352_ncnn_model/` | Cùng model, ảnh vào 512×352 đúng tỉ lệ vùng tìm biển – tự dùng trên **Raspberry Pi 4** | ✅ |
 
 Model NCNN chạy được cả khi không có PyTorch (Raspberry Pi OS 32-bit) nhờ `adas/detector.py: NcnnDetector`.
 Muốn chính xác hơn trên đường thật: train tiếp bằng ảnh quay từ camera trên xe theo

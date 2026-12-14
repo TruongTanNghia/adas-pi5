@@ -14,7 +14,7 @@ if [[ "$(getconf LONG_BIT 2>/dev/null)" == "32" ]]; then
   LITE=1
   warn "Hệ điều hành 32-bit ($(dpkg --print-architecture 2>/dev/null || uname -m)): PyTorch/Ultralytics không có bản 32-bit."
   warn "-> Cài BẢN GỌN: GPS + cảnh báo tốc độ/camera phạt nguội + camera + AI (chạy model NCNN bằng ncnn,"
-  warn "   không cần PyTorch) + giọng espeak + giao diện web. Giọng Piper cần Raspberry Pi OS 64-bit."
+  warn "   không cần PyTorch) + giọng đọc Piper tạo sẵn + giao diện web."
 elif [[ "$(uname -m)" != "aarch64" ]]; then
   warn "Không phải ARM64 – script viết cho Raspberry Pi OS 64-bit."
 fi
@@ -88,7 +88,7 @@ fi
 step "4/6 Giọng đọc tiếng Việt (Piper vi_VN-vais1000-medium – đã kèm sẵn trong repo)"
 mkdir -p models/voices
 if [[ $LITE == 1 ]]; then
-  echo "Bản gọn 32-bit: dùng giọng espeak-ng (Piper cần onnxruntime 64-bit)"
+  echo "Bản gọn 32-bit: dùng giọng Piper đọc sẵn (models/voices/vi_pack.zip), espeak-ng chỉ đọc tên đường lạ"
 elif [[ -f models/voices/vi_VN-vais1000-medium.onnx ]]; then
   echo "Đã có models/voices/vi_VN-vais1000-medium.onnx"
 else

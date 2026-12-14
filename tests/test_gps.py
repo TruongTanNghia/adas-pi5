@@ -118,7 +118,7 @@ def test_board_detect_and_pi4_profile(tmp_path):
     assert c["models"]["objects"]["imgsz"] == 320 and c["models"]["signs"]["every_n_frames"] == 3
     assert c["web"]["stream_fps"] == 10
     assert c["models"]["signs"]["conf"] == 0.5                     # khoá không có trong profile giữ nguyên
-    assert c["models"]["signs"]["imgsz"] == 416                    # Pi 4: model biển báo bản 416
+    assert c["models"]["signs"]["imgsz"] == 512                    # Pi 4: model biển báo bản 512x352
     cfg5 = tmp_path / "pi5.yaml"
     cfg5.write_text("board: pi5\n", encoding="utf-8")
     assert load_config(cfg5)["models"]["objects"]["path"] == "models/yolo26n_ncnn_model"
@@ -205,3 +205,60 @@ def test_state_sends_last_known_position_when_no_fix():
     assert ctx.snapshot()["gps"]["last"] == [10.8506, 106.7719]
     gps.fix = GpsFix(lat=10.85, lon=106.77, valid=True, source="serial", ts=time.monotonic())
     assert "last" not in ctx.snapshot()["gps"]
+
+
+# ---------------- lọc vị trí ----------------
+def _rmc(lat, lon, kmh, course=90.0):
+    from adas.gps import nmea_sentence
+
+    def dm(v, w):
+        d = int(v)
+        return f"{d:0{w}d}{(v - d) * 60:08.5f}"
+    return nmea_sentence(f"GPRMC,120000.00,A,{dm(lat, 2)},N,{dm(lon, 3)},E,{kmh / 1.852:.3f},{course:.1f},141226,,,A")
+
+
+def _drive(points, gga=None):
+    from adas.gps import SerialGps, nmea_sentence
+    g = SerialGps(port="x")
+    if gga:
+        g.feed(nmea_sentence(gga), now=99.9)
+    out = []
+    for i, (lat, lon, kmh, *c) in enumerate(points):
+        g.feed(_rmc(lat, lon, kmh, *(c or [90.0])), now=100.0 + i * 0.2)
+        out.append(g._fix)
+    return g, out
+
+
+def test_parked_car_does_not_drift():
+    pts = [(10.77, 106.70, 0.4)] + [(10.77 + 0.00002 * (i % 4), 106.70 - 0.00002 * (i % 3), 2.5, i * 40 % 360) for i in range(40)]
+    _, fixes = _drive(pts)
+    assert len({(f.lat, f.lon) for f in fixes}) == 1 and all(f.speed_kmh == 0 for f in fixes)
+
+
+def test_car_moves_again_after_stop():
+    pts = [(10.77, 106.70, 0.4)] * 5 + [(10.77, 106.70 + 0.00002 * i, 20.0) for i in range(1, 20)]
+    _, fixes = _drive(pts)
+    assert fixes[-1].lon > 106.7003 and fixes[-1].speed_kmh > 18
+
+
+def test_single_jump_is_dropped_but_real_relocation_accepted():
+    road = [(10.77, 106.70 + 0.00002 * i, 40.0) for i in range(60)]
+    road[20] = (10.775, 106.70, 40.0)                              # nhảy 550 m rồi về
+    g, fixes = _drive(road)
+    assert max(f.lat for f in fixes) < 10.7701 and g._filter.jumps == 1
+    moved = road[:10] + [(10.78, 106.71 + 0.00002 * i, 40.0) for i in range(30)]   # ra khỏi hầm ở chỗ khác
+    _, fixes = _drive(moved)
+    assert fixes[12].lat < 10.7701 and abs(fixes[-1].lat - 10.78) < 1e-5
+
+
+def test_fast_car_is_not_mistaken_for_jump():
+    step = 120 / 3.6 * 0.2 / (111320 * 0.982)
+    g, fixes = _drive([(10.77, 106.70 + step * i, 120.0) for i in range(50)])
+    assert g._filter.jumps == 0 and abs(fixes[-1].lon - (106.70 + step * 49)) < 1e-5
+
+
+def test_too_few_satellites_is_not_a_fix():
+    p = [(10.77, 106.70, 30.0)]
+    assert not _drive(p, "GPGGA,120000,1046.2,N,10642.0,E,1,03,4.0,5,M,,M,,")[1][0].valid
+    assert not _drive(p, "GPGGA,120000,1046.2,N,10642.0,E,1,05,20.0,5,M,,M,,")[1][0].valid
+    assert _drive(p, "GPGGA,120000,1046.2,N,10642.0,E,1,06,1.5,5,M,,M,,")[1][0].valid

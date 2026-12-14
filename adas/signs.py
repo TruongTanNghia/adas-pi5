@@ -116,10 +116,29 @@ class SignCatalog:
         return SignInfo(code=label, name=label, raw_label=label)
 
 
+def lookalike_group(info: SignInfo) -> str | None:
+    """Nhóm biển trông gần giống nhau, model hay đọc lẫn khi biển nhỏ / mờ."""
+    if info.type == "speed_limit":
+        return "speed"
+    if info.code.startswith(("P.130", "P.131")):
+        return "parking"
+    if info.code.startswith(("P.123", "P.124")):
+        return "turn"
+    return None
+
+
+def _iou(a: Detection, b: Detection) -> float:
+    w = min(a.x2, b.x2) - max(a.x1, b.x1)
+    h = min(a.y2, b.y2) - max(a.y1, b.y1)
+    if w <= 0 or h <= 0:
+        return 0.0
+    return w * h / (a.w * a.h + b.w * b.h - w * h)
+
+
 @dataclass
 class _SignTrack:
     info: SignInfo
-    hits: deque = field(default_factory=deque)
+    hits: deque = field(default_factory=deque)      # (số thứ tự lần suy luận, độ tin cậy)
     last_seen: float = 0.0
     last_conf: float = 0.0
     box: tuple | None = None
@@ -127,7 +146,12 @@ class _SignTrack:
 
 
 class SignTracker:
-    """Một biển chỉ được xác nhận khi xuất hiện >= confirm_hits trong confirm_window lần suy luận."""
+    """Một biển chỉ được xác nhận khi xuất hiện >= confirm_hits trong confirm_window lần suy luận.
+
+    Cùng một biển mà lúc đọc 60 lúc đọc 80 (hoặc lúc cấm đỗ, lúc cấm dừng và đỗ): chỉ xác nhận loại có tổng độ
+    tin cậy trội hẳn (>= lookalike_ratio lần), còn ngang nhau thì chờ thêm khung chứ không đọc bừa."""
+
+    lookalike_ratio = 1.5
 
     def __init__(self, catalog: SignCatalog, confirm_hits: int = 3, confirm_window: int = 5,
                  hold_s: float = 6.0, repeat_s: float = 30.0, low_speed_kmh: int = 30,
@@ -146,7 +170,12 @@ class SignTracker:
         ts = time.monotonic() if ts is None else ts
         self.frame_no += 1
         seen: dict[str, tuple[SignInfo, Detection]] = {}
-        for d in dets:
+        kept: list[Detection] = []
+        for d in sorted(dets, key=lambda d: -d.conf):
+            if any(_iou(d, k) > 0.6 for k in kept):
+                continue                     # một biển bị gán 2 loại trong cùng khung -> giữ loại chắc hơn
+            kept.append(d)
+        for d in kept:
             info = self.catalog.lookup(d.label)
             if (info.type == "speed_limit" and info.value and info.value < self.low_speed_kmh
                     and d.conf < self.low_speed_min_conf):
@@ -158,11 +187,11 @@ class SignTracker:
             tr = self.tracks.get(key)
             if tr is None or ts - tr.last_seen > self.hold_s:
                 tr = self.tracks[key] = _SignTrack(info=info)
-            tr.hits.append(self.frame_no)
+            tr.hits.append((self.frame_no, d.conf))
             tr.last_seen, tr.last_conf, tr.box = ts, d.conf, (d.x1, d.y1, d.x2, d.y2)
-            while tr.hits and tr.hits[0] <= self.frame_no - self.confirm_window:
-                tr.hits.popleft()
-            if not tr.confirmed and len(tr.hits) >= self.confirm_hits:
+        for key, (info, d) in seen.items():
+            tr = self.tracks[key]
+            if not tr.confirmed and len(self._recent(tr)) >= self.confirm_hits and not self._disputed(key, tr, seen):
                 tr.confirmed = True
                 self._apply_rules(info, ts)
                 last = self.announced.get(key, -1e9)
@@ -172,6 +201,24 @@ class SignTracker:
         for key in [k for k, t in self.tracks.items() if ts - t.last_seen > self.hold_s]:
             del self.tracks[key]
         return newly
+
+    def _recent(self, tr: _SignTrack) -> deque:
+        while tr.hits and tr.hits[0][0] <= self.frame_no - self.confirm_window:
+            tr.hits.popleft()
+        return tr.hits
+
+    def _disputed(self, key: str, tr: _SignTrack, seen: dict) -> bool:
+        group = lookalike_group(tr.info)
+        if group is None:
+            return False
+        score = sum(c for _, c in tr.hits)
+        for k, other in self.tracks.items():
+            # hai biển cùng hiện trong một khung (ở hai chỗ) là hai biển thật, vd 80 ô tô / 60 xe tải
+            if k == key or k in seen or lookalike_group(other.info) != group:
+                continue
+            if score < self.lookalike_ratio * sum(c for _, c in self._recent(other)):
+                return True
+        return False
 
     def _apply_rules(self, info: SignInfo, ts: float) -> None:
         if info.type == "speed_limit" and info.value:

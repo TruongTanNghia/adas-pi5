@@ -7,3 +7,4 @@
 *.onnx binary
 *.bin binary
 *.db binary
+*.zip binary

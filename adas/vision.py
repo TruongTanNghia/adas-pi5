@@ -13,6 +13,7 @@ import cv2
 
 from .alerts import AlertManager
 from .detector import make_detector, resolve_model_path
+from .sign_check import check_signs
 from .hud import draw_hud
 from .risk import GROUP_VI, RiskAssessor, watched_groups
 from .signs import SignCatalog, SignTracker
@@ -114,7 +115,7 @@ class VisionPipeline(threading.Thread):
             x1, y1, x2, y2 = int(fx1 * W), int(fy1 * H), int(fx2 * W), int(fy2 * H)
             roi_px = (x1, y1, x2, y2)
             crop = frame[y1:y2, x1:x2]
-            dets = [d.shifted(x1, y1) for d in self.sign_det(crop)]
+            dets = check_signs([d.shifted(x1, y1) for d in self.sign_det(crop)], frame, self.catalog)
         else:
             dets = [d for d in coco_dets if d.label == "stop sign"]
         return self.signs.update(dets, ts), roi_px, True
