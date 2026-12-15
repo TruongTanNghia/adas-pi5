@@ -300,7 +300,7 @@ function OsmMap({ tilesUrl, route, gps, nav, follow, points, onUserMove }) {
 }
 
 /** Bản đồ đơn giản (SVG) khi không có dịch vụ bản đồ – vẫn thấy tuyến & vị trí xe. */
-function FallbackMap({ route, gps, nav, points }) {
+function FallbackMap({ route, gps, nav, points, loading }) {
   const view = useMemo(() => {
     const pts = route?.path || [];
     const all = [...pts];
@@ -354,7 +354,7 @@ function FallbackMap({ route, gps, nav, points }) {
           </g>
         )}
       </svg>
-      <div className="map-note">Bản đồ đơn giản</div>
+      <div className="map-note">{loading ? "Đang tải bản đồ…" : "Bản đồ đơn giản"}</div>
     </div>
   );
 }
@@ -371,7 +371,7 @@ export default function MapView({ config, route, gps, nav, points, onPointsChang
         <OsmMap tilesUrl={tiles} route={route} gps={gps} nav={nav} follow={follow} points={points}
           onUserMove={() => setFollow(false)} />
       ) : (
-        <FallbackMap route={route} gps={gps} nav={nav} points={points} />
+        <FallbackMap route={route} gps={gps} nav={nav} points={points} loading={!config} />
       )}
       {(key || tiles) && (
         <button className={`chip follow ${follow ? "on" : ""}`} onClick={() => setFollow(!follow)}>

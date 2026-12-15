@@ -35,13 +35,29 @@ export function useAdasState() {
   return [state, connected];
 }
 
+/** Cấu hình giao diện. Mở trang lúc máy chủ chưa chạy xong (Pi 4 khởi động chậm) thì thử lại,
+ *  không bỏ cuộc: lỗi một lần mà bỏ thì bản đồ OSM mất hẳn, chỉ còn "Bản đồ đơn giản". */
 export function useConfig() {
   const [cfg, setCfg] = useState(null);
   useEffect(() => {
-    fetch("/api/config")
-      .then((r) => r.json())
-      .then(setCfg)
-      .catch(() => setCfg({}));
+    let alive = true;
+    let timer;
+    const load = (wait) => {
+      fetch("/api/config", { cache: "no-store" })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((c) => alive && setCfg(c))
+        .catch(() => {
+          if (alive) timer = setTimeout(() => load(Math.min(wait * 2, 8000)), wait);
+        });
+    };
+    load(1000);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   }, []);
   return cfg;
 }
