@@ -84,6 +84,19 @@ def point_phrase(p: AlertPoint, limit_hint: int | None = None) -> str:
     return f"có {lower_first(name)}"
 
 
+def position_at_capture(lat: float, lon: float, heading: float, speed_kmh: float, lag_s: float,
+                        max_lag_s: float = 5.0) -> tuple[float, float]:
+    """Vị trí xe lúc chụp khung hình: lùi lại quãng xe đã đi trong lúc mô hình chạy.
+
+    Trên Pi 4 một lần nhận biển mất khoảng 2 giây; lấy GPS lúc xác nhận thì ở 60 km/h điểm học
+    lệch hơn 30 m về phía trước biển."""
+    lag_s = min(max(0.0, lag_s), max_lag_s)
+    back = max(0.0, speed_kmh) / 3.6 * lag_s
+    if back < 0.5:
+        return lat, lon
+    return destination_point(lat, lon, (heading + 180.0) % 360.0, back)
+
+
 def estimate_sign_position(lat: float, lon: float, heading: float, box=None, frame_wh=None,
                            hfov_deg: float = 66.0, vfov_deg: float = 41.0, sign_size_m: float = 0.7,
                            default_m: float = 20.0, clamp_m=(5.0, 60.0)) -> tuple[float, float]:
@@ -341,8 +354,12 @@ class RoadAlertEngine(threading.Thread):
                 return True
         return False
 
-    def on_camera_sign(self, info, box=None, frame_wh=None, now: float | None = None) -> dict:
-        """Gọi từ luồng thị giác khi một biển vừa được xác nhận qua nhiều khung."""
+    def on_camera_sign(self, info, box=None, frame_wh=None, now: float | None = None,
+                       seen_ts: float | None = None) -> dict:
+        """Gọi từ luồng thị giác khi một biển vừa được xác nhận qua nhiều khung.
+
+        seen_ts: thời điểm (time.monotonic) chụp khung hình có biển, để học đúng vị trí trên máy chậm."""
+        lag = 0.0 if seen_ts is None else time.monotonic() - seen_ts
         now = time.monotonic() if now is None else now
         fix = self.gps.latest()
         mapped = sign_to_point(info)
@@ -363,10 +380,10 @@ class RoadAlertEngine(threading.Thread):
         res["spoken"] = not pre
         self.alerts.on_sign(info, self.full_cfg["models"]["signs"].get("speak_unknown", False), speak=not pre, now=now)
         if mapped and self.lcfg.get("enabled", True):
-            res["learned"] = self._learn(mapped, info, fix, heading, box, frame_wh)
+            res["learned"] = self._learn(mapped, info, fix, heading, box, frame_wh, lag)
         return res
 
-    def _learn(self, mapped, info, fix, heading, box, frame_wh):
+    def _learn(self, mapped, info, fix, heading, box, frame_wh, lag_s: float = 0.0):
         lc = self.lcfg
         if not fix.valid or heading is None or fix.speed_kmh < lc.get("min_speed_kmh", 5.0):
             return None
@@ -378,7 +395,8 @@ class RoadAlertEngine(threading.Thread):
                 return None                  # cùng một lần đi qua (biển bị che rồi hiện lại)
             self._learn_last[mapped] = self.odo
         hfov, vfov = fov_of(self.cam_cfg)   # góc nhìn thật của cảm biến (sai góc -> sai vị trí biển)
-        lat, lon = estimate_sign_position(fix.lat, fix.lon, heading, box, frame_wh, hfov, vfov,
+        car_lat, car_lon = position_at_capture(fix.lat, fix.lon, heading, fix.speed_kmh, lag_s)
+        lat, lon = estimate_sign_position(car_lat, car_lon, heading, box, frame_wh, hfov, vfov,
                                           lc.get("sign_size_m", 0.7))
         t, code, value = mapped
         p, status = self.db.learn(t, lat, lon, heading, value=value, code=code, name=info.name,

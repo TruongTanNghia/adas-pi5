@@ -157,8 +157,10 @@ class SignTracker:
 
     def __init__(self, catalog: SignCatalog, confirm_hits: int = 3, confirm_window: int = 5,
                  hold_s: float = 6.0, repeat_s: float = 30.0, low_speed_kmh: int = 30,
-                 low_speed_min_conf: float = 0.8):
+                 low_speed_min_conf: float = 0.8, instant_conf: float | None = None):
         self.catalog = catalog
+        # máy chậm (Pi 4: vài giây mới có 1 lần suy luận biển): một lần model rất chắc là đủ, không chờ lần sau
+        self.instant_conf = instant_conf
         self.low_speed_kmh, self.low_speed_min_conf = low_speed_kmh, low_speed_min_conf
         self.confirm_hits, self.confirm_window = confirm_hits, confirm_window
         self.hold_s, self.repeat_s = hold_s, repeat_s
@@ -202,6 +204,8 @@ class SignTracker:
             # ngưỡng của model có thể để thấp cho hiện tên sớm; muốn đọc lên thì các lần thấy vẫn phải đủ chắc
             enough = len(self._recent(tr)) >= self.confirm_hits and \
                 sum(c for _, c in tr.hits) >= self.min_mean_conf * self.confirm_hits
+            if self.instant_conf and "matched" not in d.extra and d.conf >= self.instant_conf:
+                enough = True
             if not tr.confirmed and enough and not self._disputed(key, tr, seen):
                 tr.confirmed = True
                 self._apply_rules(info, ts)

@@ -70,7 +70,7 @@ Code chạy được trên Pi 4 (Raspberry Pi OS 64-bit), chương trình **tự
 | Khác biệt | Pi 4 | Đã xử lý |
 | --- | --- | --- |
 | UART chân 8/10 | `/dev/ttyAMA0` là của **Bluetooth**; chân 8/10 chỉ có mini-UART (`/dev/ttyS0`) | `./install.sh --uart` thêm `enable_uart=1` + `dtoverlay=disable-bt` → GPS ở `/dev/serial0`; `gps.port: auto` tự chọn đúng. Bluetooth onboard bị tắt → dùng loa jack 3.5 mm / USB / HDMI |
-| CPU chậm hơn Pi 5 khoảng 2–3 lần | Đo trên Pi 4 chạy Raspberry Pi OS **32-bit**: người/xe/đèn ~335 ms, biển báo ~1050 ms mỗi lần, ~2,4 khung/giây | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo bản 512×352, chạy 1/3 khung, **xác nhận khi thấy 2 trong 3 lần** (thay vì 3/5 – kịp báo trước khi xe chạy qua biển); video lên web 800 px, 10 FPS |
+| CPU chậm hơn Pi 5 khoảng 2–3 lần | Đo trên Pi 4 chạy Raspberry Pi OS **32-bit**: người/xe/đèn ~335 ms, biển báo ~1050 ms mỗi lần, ~2,4 khung/giây | Dùng model kèm sẵn `yolo26n_320_ncnn_model` (nhanh hơn ~35% so với bản 416); biển báo bản 512×352, chạy 1/2 khung; lượt chạy biển thì bỏ model người/đèn (trừ khi vừa thấy người phía trước); **xác nhận khi thấy 2 trong 3 lần, hoặc ngay lần đầu nếu model chắc từ 85%** (thay vì 3/5 – kịp báo trước khi xe chạy qua biển); video lên web 800 px, 10 FPS |
 | Camera | Cáp CSI 15 chân chuẩn | Camera Module 2 / 3 dùng bình thường (`picamera2` / `rpicam`) |
 | Cảnh báo tốc độ, camera phạt nguội, CSDL | Gần như không tốn CPU | Không khác Pi 5 – chạy được cả khi không có camera (`--source none`) |
 

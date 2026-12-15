@@ -88,11 +88,14 @@ class VisionPipeline(threading.Thread):
         self.catalog = SignCatalog(resolve_path(scfg["catalog"]))
         self.signs = SignTracker(self.catalog, scfg["confirm_hits"], scfg["confirm_window"],
                                  scfg["hold_s"], scfg["repeat_s"], low_speed_kmh=scfg.get("low_speed_kmh", 30),
-                                 low_speed_min_conf=scfg.get("low_speed_min_conf", 0.8))
+                                 low_speed_min_conf=scfg.get("low_speed_min_conf", 0.8),
+                                 instant_conf=scfg.get("instant_conf"))
         # So với hình biển chuẩn: chạy ở luồng riêng (realtime) để biển rõ, gần được đọc ngay, không chờ model
         self._sign_lock = threading.RLock()
         self._near: list[tuple] = []          # vùng có dạng biển, đủ to để cần khung nhìn gần
         self._was_near = False
+        self._watch_until = 0.0               # vừa thấy người phía trước -> chưa được bỏ lượt model người
+        self._turn = (-1, False)              # (số khung, có chạy model biển không)
         self.matcher = None
         tpl = resolve_path(scfg.get("templates") or "")
         if scfg.get("enabled") and scfg.get("match", True) and tpl and tpl.is_file():
@@ -118,11 +121,29 @@ class VisionPipeline(threading.Thread):
         self._running = False
 
     # ------------------------------------------------------------
+    def _sign_turn(self, frame_i, ts=None) -> bool:
+        """Khung này có chạy model biển không – quyết một lần cho mỗi khung (người vừa xuất hiện giữa khung không
+        làm đổi ý). Đang có người phía trước thì model biển thưa lại (busy_every_n_frames) để model người chạy dày."""
+        if self.sign_det is None:
+            return False
+        if self._turn[0] != frame_i:
+            n = int(self.sign_cfg.get("every_n_frames", 2))
+            if ts is not None and ts < self._watch_until:
+                n = max(n, int(self.sign_cfg.get("busy_every_n_frames", n)))
+            self._turn = (frame_i, frame_i % max(1, n) == 0)
+        return self._turn[1]
+
+    def _skip_objects(self, frame_i, ts) -> bool:
+        """Máy chậm (Pi 4): lượt chạy model biển thì bỏ model người/đèn để biển được xét dày hơn – trừ khi
+        vừa thấy người đi bộ (hoặc nhóm đang theo dõi) phía trước: khi đó lượt nào cũng chạy model người."""
+        return (bool(self.cfg["models"]["objects"].get("skip_on_sign_frames", False))
+                and ts >= self._watch_until and self._sign_turn(frame_i, ts))
+
     def _detect_signs(self, frame, frame_i, ts, coco_dets):
         H, W = frame.shape[:2]
         roi_px = None
         if self.sign_det is not None:
-            if frame_i % max(1, int(self.sign_cfg.get("every_n_frames", 2))) != 0:
+            if not self._sign_turn(frame_i, ts):
                 return [], roi_px, False
             fx1, fy1, fx2, fy2 = self.sign_cfg.get("roi", [0, 0, 1, 1])
             x1, y1, x2, y2 = int(fx1 * W), int(fy1 * H), int(fx2 * W), int(fy2 * H)
@@ -187,7 +208,8 @@ class VisionPipeline(threading.Thread):
         for info in newly:
             if self.road is not None:
                 tr = self.signs.tracks.get(info.key)
-                self.road.on_camera_sign(info, tr.box if tr else None, frame_wh)
+                self.road.on_camera_sign(info, tr.box if tr else None, frame_wh,
+                                         seen_ts=tr.last_seen if tr else None)
             else:
                 self.alerts.on_sign(info, self.sign_cfg.get("speak_unknown", False))
 
@@ -241,6 +263,7 @@ class VisionPipeline(threading.Thread):
         if self.match_thread:
             threading.Thread(target=self._match_loop, name="sign-match", daemon=True).start()
 
+        tracks, hazards, top, light_boxes, light, state = [], [], 0, [], None, None
         while self._running:
             seq, frame, ts = self.camera.read(seq, timeout=1.0)
             if frame is None:
@@ -249,18 +272,22 @@ class VisionPipeline(threading.Thread):
             H, W = frame.shape[:2]
             speed = self.gps.speed_kmh()
 
-            dets = self.obj_det(frame) if self.obj_det else []
-            tracks, hazards, top = [], [], 0
-            if self.collision:
-                hazard_dets = [d for d in dets if d.label in self.groups]
-                tracks = self.tracker.update(hazard_dets, ts, self.groups, frame.shape)
-                hazards, top = self.risk.assess(tracks, frame.shape, speed)
-                self.alerts.on_hazards(hazards, top, speed)
+            dets = []
+            if self.obj_det and not self._skip_objects(frame_i, ts):   # lượt bỏ qua: giữ kết quả lần trước
+                dets = self.obj_det(frame)
+                tracks, hazards, top = [], [], 0
+                if self.collision:
+                    hazard_dets = [d for d in dets if d.label in self.groups]
+                    if hazard_dets:
+                        self._watch_until = ts + 3.0
+                    tracks = self.tracker.update(hazard_dets, ts, self.groups, frame.shape)
+                    hazards, top = self.risk.assess(tracks, frame.shape, speed)
+                    self.alerts.on_hazards(hazards, top, speed)
 
-            light_boxes, light = self._traffic_light(frame, dets)
-            state, prev = self.light_tracker.update(light)
-            if prev is not None:
-                self.alerts.on_light_change(state, prev, speed)
+                light_boxes, light = self._traffic_light(frame, dets)
+                state, prev = self.light_tracker.update(light)
+                if prev is not None:
+                    self.alerts.on_light_change(state, prev, speed)
 
             newly, roi, ran = self._detect_signs(frame, frame_i, ts, dets)
             roi_px = roi or roi_px

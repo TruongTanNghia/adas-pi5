@@ -75,3 +75,28 @@ def test_pi4_signs_confirm_in_two_of_three():
     assert st.update([sign], ts=0.0) == []
     got = st.update([sign], ts=1.0)                                            # lần thứ 2 (~1 s sau) -> xác nhận
     assert [i.code for i in got] == ["P.102"] and got[0].speech() == "Biển cấm đi ngược chiều"
+
+
+def test_pi4_sure_sign_confirms_at_first_sight():
+    pi4 = deep_merge(DEFAULTS, DEFAULTS["profiles"]["pi4"])["models"]["signs"]
+    cat = SignCatalog(data={"signs": {"P.102": {"name": "Cấm đi ngược chiều", "type": "prohibitory"}}})
+    st = SignTracker(cat, pi4["confirm_hits"], pi4["confirm_window"], hold_s=6, repeat_s=30,
+                     instant_conf=pi4["instant_conf"])
+    assert st.update([Detection(900, 100, 960, 160, 0.7, 0, "P.102")], ts=0.0) == []     # chưa chắc: chờ lần 2
+    st2 = SignTracker(cat, pi4["confirm_hits"], pi4["confirm_window"], hold_s=6, repeat_s=30,
+                      instant_conf=pi4["instant_conf"])
+    got = st2.update([Detection(900, 100, 960, 160, 0.9, 0, "P.102")], ts=0.0)            # rất chắc: đọc ngay
+    assert [i.code for i in got] == ["P.102"]
+
+
+def test_pi4_skips_object_model_on_sign_turn_unless_person_seen():
+    from adas.vision import VisionPipeline
+    cfg = deep_merge(DEFAULTS, DEFAULTS["profiles"]["pi4"])
+    v = VisionPipeline.__new__(VisionPipeline)
+    v.cfg, v.sign_cfg, v.sign_det, v._watch_until = cfg, cfg["models"]["signs"], object(), 0.0
+    v._turn = (-1, False)
+    assert cfg["models"]["signs"]["every_n_frames"] == 2
+    assert [v._skip_objects(i, 10.0) for i in (1, 2, 3, 4)] == [False, True, False, True]
+    v._watch_until = 12.0                                   # vừa thấy người: lượt nào cũng chạy model người
+    assert not any(v._skip_objects(i, 10.0) for i in (5, 6, 7, 8))
+    assert [v._sign_turn(i, 10.0) for i in (5, 6, 7, 8, 9)] == [False, True, False, False, True]   # biển 1/3

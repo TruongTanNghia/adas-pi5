@@ -35,6 +35,7 @@ DEFAULTS: dict[str, Any] = {
             "imgsz": 416,
             "conf": 0.35,
             "iou": 0.5,
+            "skip_on_sign_frames": False,   # True: lượt chạy model biển thì bỏ model này (máy chậm)
         },
         "signs": {
             "enabled": True,
@@ -46,6 +47,7 @@ DEFAULTS: dict[str, Any] = {
             "roi": [0.35, 0.0, 1.0, 0.75],   # x1,y1,x2,y2 (tỉ lệ khung hình) - nửa phải/phía trên
             "confirm_hits": 3,
             "confirm_window": 5,
+            "instant_conf": None,       # độ tin cậy đủ để xác nhận ngay sau 1 lần thấy (None = tắt)
             "hold_s": 6.0,
             "repeat_s": 30.0,
             "speak_unknown": False,
@@ -225,10 +227,13 @@ DEFAULTS: dict[str, Any] = {
     "profiles": {
         "pi4": {                    # Raspberry Pi 4: CPU chậm hơn Pi 5 khoảng 2–3 lần
             "models": {
-                "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320},
-                # ~2 s mới có 1 lần suy luận biển -> xác nhận 2 trong 3 lần (~2 s); 3/5 cần >= 4 s, xe đã qua biển
-                "signs": {"path": "models/signs_512x352_ncnn_model", "imgsz": 512, "every_n_frames": 3,
-                          "conf": 0.4, "confirm_hits": 2, "confirm_window": 3, "match_fps": 3, "box_hold_s": 3.0},
+                # lượt chạy model biển thì bỏ model người/đèn (trừ khi vừa thấy người phía trước)
+                "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320, "skip_on_sign_frames": True},
+                # ~2 s mới có 1 lần suy luận biển -> xác nhận 2 trong 3 lần, hoặc 1 lần nếu model rất chắc
+                "signs": {"path": "models/signs_512x352_ncnn_model", "imgsz": 512, "every_n_frames": 2,
+                          "conf": 0.4, "confirm_hits": 2, "confirm_window": 3, "instant_conf": 0.85,
+                          "busy_every_n_frames": 3,   # đang có người phía trước: model người được chạy dày hơn
+                          "match_fps": 3, "box_hold_s": 3.0},
             },
             "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},
         },

@@ -260,6 +260,7 @@ class Speaker(threading.Thread):
             except queue.Empty:
                 continue
             if time.monotonic() > u.expires:
+                log.info("Bỏ câu quá hạn: %s", u.text)     # đếm khi thử trên xe: grep -c "Bỏ câu quá hạn"
                 continue
             log.info("🔊 %s", u.text)
             self.history.append((time.time(), u.text))

@@ -403,6 +403,16 @@ def test_engine_learns_and_prewarns_next_pass():
     assert db.count() == 1 and len(sp.said) == 2
 
 
+def test_engine_learns_position_of_the_frame_not_of_the_confirm():
+    # máy chậm: khung có biển chụp 2 giây trước lúc xác nhận; ở 36 km/h xe đã đi thêm 20 m
+    eng, gps, sp, db = engine_with([])
+    t = drive_east(eng, gps, end=420)
+    eng.on_camera_sign(eng.catalog.lookup("P.125"), (900, 250, 948, 298), (1280, 720), now=t,
+                       seen_ts=time.monotonic() - 2.0)
+    learned = db.all()[0]
+    assert 410 < haversine_m(*O, learned.lat, learned.lon) < 430      # không lag: 430–450 m (bài trên)
+
+
 def test_engine_camera_speed_sign_and_zone():
     eng, gps, sp, db = engine_with([AlertPoint("residential_end", *at(300, 90), heading=90)])
     drive_east(eng, gps, end=320)
