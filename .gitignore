@@ -16,3 +16,5 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/last_position.json
+# ô bản đồ OSM lưu đệm trên Pi
+data/tile_cache/

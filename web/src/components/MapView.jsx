@@ -191,15 +191,34 @@ function OsmMap({ tilesUrl, route, gps, nav, follow, points, onUserMove }) {
     const center = livePos(gps) || lastPos(gps) || HCM;
     const map = L.map(box.current, { zoomControl: false }).setView(center, 16);
     map.attributionControl.setPrefix(false);
-    let loaded = 0;
-    let failed = 0;
-    L.tileLayer(tilesUrl, {
+    // Mạng chập chờn: ô lỗi được tải lại sau 2, 4, 8… giây (tối đa 30 s) thay vì xám mãi
+    let streak = 0;
+    const timers = new Set();
+    const layer = L.tileLayer(tilesUrl, {
       maxZoom: 19,
+      keepBuffer: 4,
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
     })
-      .on("tileload", () => { loaded += 1; setTileErr(false); })
-      .on("tileerror", () => { failed += 1; if (!loaded && failed >= 4) setTileErr(true); })
+      .on("tileload", () => { streak = 0; setTileErr(false); })
+      .on("tileerror", (e) => {
+        streak += 1;
+        if (streak >= 6) setTileErr(true);
+        const tile = e.tile;
+        const n = (tile._retry || 0) + 1;
+        tile._retry = n;
+        const t = setTimeout(() => {
+          timers.delete(t);
+          if (!tile.isConnected) return;            // ô đã ra khỏi màn hình
+          tile.src = `${layer.getTileUrl(e.coords)}${tilesUrl.includes("?") ? "&" : "?"}r=${n}`;
+        }, Math.min(2000 * 2 ** (n - 1), 30000));
+        timers.add(t);
+      })
       .addTo(map);
+    const online = () => { streak = 0; layer.redraw(); };   // có mạng lại: vẽ lại cho đủ ô
+    window.addEventListener("online", online);
+    // ô vùng bản đồ bị đổi kích thước (bàn phím, xoay màn hình) thì Leaflet cần đo lại
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => map.invalidateSize()) : null;
+    ro?.observe(box.current);
     map.on("dragstart", () => onUserMove?.());
     g.current = {
       map,
@@ -213,6 +232,9 @@ function OsmMap({ tilesUrl, route, gps, nav, follow, points, onUserMove }) {
     };
     setReady(true);
     return () => {
+      window.removeEventListener("online", online);
+      ro?.disconnect();
+      timers.forEach(clearTimeout);
       map.remove();
       g.current = {};
       setReady(false);

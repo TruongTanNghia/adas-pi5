@@ -69,10 +69,24 @@ export function useRoute(version) {
   useEffect(() => {
     if (version === undefined || version === last.current) return;
     last.current = version;
-    fetch("/api/route")
-      .then((r) => r.json())
-      .then((d) => setRoute(d && d.path ? d : null))
-      .catch(() => setRoute(null));
+    let alive = true;
+    let timer;
+    const load = (wait) => {       // lỗi mạng thì thử lại, không để mất tuyến trên bản đồ
+      fetch("/api/route", { cache: "no-store" })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((d) => alive && setRoute(d && d.path ? d : null))
+        .catch(() => {
+          if (alive) timer = setTimeout(() => load(Math.min(wait * 2, 8000)), wait);
+        });
+    };
+    load(1000);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   }, [version]);
   return route;
 }

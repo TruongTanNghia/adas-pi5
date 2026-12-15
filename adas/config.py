@@ -169,6 +169,9 @@ DEFAULTS: dict[str, Any] = {
             "geocoder_url": "https://nominatim.openstreetmap.org",
             "search_radius_km": 30,     # tìm địa điểm quanh vị trí xe trước, rồi mới tìm cả nước
             "tiles_url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            # Pi tải hộ ô bản đồ và lưu trên thẻ nhớ (adas/tile_cache.py): mạng chập chờn vẫn đủ bản đồ,
+            # đường đã đi qua thì mất mạng vẫn hiện
+            "tile_cache": {"enabled": True, "dir": "data/tile_cache", "max_mb": 300, "max_age_days": 30},
         },
         "routes_api_key": "",       # hoặc biến môi trường GOOGLE_ROUTES_API_KEY
         "maps_js_key": "",          # hoặc biến môi trường GOOGLE_MAPS_JS_KEY

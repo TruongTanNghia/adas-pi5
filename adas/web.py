@@ -15,6 +15,7 @@ from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .config import resolve_path
 from .pointdb import POINT_TYPES, PointDB
 from .speed_limit import ROAD_LABEL, VEHICLE_LABEL
 
@@ -54,9 +55,22 @@ class AppContext:
         }
 
 
+def make_tile_cache(cfg):
+    """Bộ đệm ô bản đồ OSM trên Pi, hoặc None nếu tắt / không dùng OSM."""
+    osm = (cfg.get("navigation") or {}).get("osm") or {}
+    tc = osm.get("tile_cache") or {}
+    url = osm.get("tiles_url") or ""
+    if not url or not tc.get("enabled", True):
+        return None
+    from .tile_cache import TileCache
+    return TileCache(url, resolve_path(tc.get("dir", "data/tile_cache")), max_mb=tc.get("max_mb", 300),
+                     max_age_days=tc.get("max_age_days", 30))
+
+
 def create_app(ctx: AppContext) -> FastAPI:
     app = FastAPI(title="ADAS Pi5", docs_url="/api/docs")
     wcfg = ctx.cfg["web"]
+    tiles = make_tile_cache(ctx.cfg)
 
     @app.get("/stream.mjpg")
     async def stream():
@@ -112,7 +126,7 @@ def create_app(ctx: AppContext) -> FastAPI:
             "gps_source": ctx.gps.source,
             "has_routes_key": bool(nav.get("routes_api_key")),
             "route_provider": ctx.nav.provider,          # google | osm | none
-            "tiles_url": (nav.get("osm") or {}).get("tiles_url") or "",
+            "tiles_url": "/tiles/{z}/{x}/{y}.png" if tiles else (nav.get("osm") or {}).get("tiles_url") or "",
             "ego_zone": ctx.cfg["risk"]["ego_zone"],
             "collision": bool(ctx.cfg["risk"].get("enabled")),
             "point_types": POINT_TYPES,
@@ -252,6 +266,13 @@ def create_app(ctx: AppContext) -> FastAPI:
         if "paused" in payload:
             g.paused = bool(payload["paused"])
         return {"ok": True, "speed_kmh": g.speed_target, "paused": g.paused}
+
+    @app.get("/tiles/{z}/{x}/{y}.png")
+    def tile(z: int, x: int, y: int):
+        data = tiles.get(z, x, y) if tiles else None
+        if data is None:                  # trình duyệt sẽ tự thử lại ô này
+            return Response(status_code=503, headers={"Cache-Control": "no-store"})
+        return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
     if (STATIC / "index.html").exists():
         app.mount("/", StaticFiles(directory=str(STATIC), html=True), name="static")
