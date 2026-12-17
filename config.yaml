@@ -140,10 +140,12 @@ profiles:
   pi4:                  # Raspberry Pi 4 (CPU chậm hơn Pi 5 khoảng 2–3 lần)
     models:
       objects: {path: models/yolo26n_320_ncnn_model, imgsz: 320,   # model đèn giao thông xuất sẵn ở 320
-                skip_on_sign_frames: true}   # lượt chạy biển thì bỏ model này, trừ khi vừa thấy người phía trước
+                skip_on_sign_frames: true,   # lượt chạy biển thì bỏ model này, trừ khi vừa thấy người phía trước
+                int8: true}                  # bản INT8 models/*_int8_ncnn_model: nhẹ hơn, gần như chính xác bằng bản gốc
       signs: {path: models/signs_512x352_ncnn_model, imgsz: 512, every_n_frames: 2,   # biển báo bản 512x352 (đúng tỉ lệ vùng roi), 1/2 khung
               conf: 0.4, match_fps: 3, box_hold_s: 3.0,
               confirm_hits: 2, confirm_window: 3,   # ~2 s/lần suy luận biển -> xác nhận 2 trong 3 lần
               instant_conf: 0.85,                   # ... hoặc ngay lần đầu nếu model chắc từ 85%
-              busy_every_n_frames: 3}               # đang có người phía trước: biển 1/3 khung, người mọi khung
+              busy_every_n_frames: 3,               # đang có người phía trước: biển 1/3 khung, người mọi khung
+              int8: true}
     web: {stream_width: 800, stream_fps: 10, jpeg_quality: 65}

@@ -18,3 +18,5 @@ data/*.db-shm
 data/last_position.json
 # ô bản đồ OSM lưu đệm trên Pi
 data/tile_cache/
+# chỉnh riêng từng máy (tools/benchmark.py --int8 --apply ghi vào đây)
+config.local.yaml

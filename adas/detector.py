@@ -387,6 +387,29 @@ class ProcessNcnnDetector:
 
 def make_detector(path: str, imgsz: int = 640, conf: float = 0.35, iou: float = 0.5,
                   threads=None, separate_process=None):
+    """Như _make_detector; bản INT8 (<tên>_int8_ncnn_model) nạp hoặc chạy thử lỗi thì tự dùng bản gốc."""
+    if not str(path).rstrip("/\\").endswith("_int8_ncnn_model"):
+        return _make_detector(path, imgsz, conf, iou, threads, separate_process)
+    fallback = str(path).rstrip("/\\")[:-len("_int8_ncnn_model")] + "_ncnn_model"
+    det = None
+    try:
+        det = _make_detector(path, imgsz, conf, iou, threads, separate_process)
+        det(np.zeros((360, 640, 3), np.uint8))           # chạy thử 1 lần: ncnn cũ không có nhân INT8 thì lỗi ở đây
+        log.info("Dùng model INT8: %s", path)
+        return det
+    except Exception as e:
+        log.warning("Model INT8 %s lỗi (%s) – dùng bản gốc %s", path, e, fallback)
+        close = getattr(det, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+        return _make_detector(fallback, imgsz, conf, iou, threads, separate_process)
+
+
+def _make_detector(path: str, imgsz: int = 640, conf: float = 0.35, iou: float = 0.5,
+                   threads=None, separate_process=None):
     """Ultralytics (Pi OS 64-bit) nếu có; không có (Pi OS 32-bit) thì chạy model NCNN bằng ncnn trực tiếp,
     mặc định ở tiến trình riêng trên Linux (separate_process: auto | true | false)."""
     try:

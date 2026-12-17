@@ -61,7 +61,7 @@ def test_models_bundled_and_pi4_uses_rect_model(tmp_path):
     cfg = tmp_path / "c.yaml"
     cfg.write_text("board: pi4\n", encoding="utf-8")
     s = load_config(cfg)["models"]["signs"]
-    assert s["path"] == "models/signs_512x352_ncnn_model" and s["imgsz"] == 512
+    assert s["path"] == "models/signs_512x352_int8_ncnn_model" and s["imgsz"] == 512
 
 
 def test_ncnn_loads_sign_model():

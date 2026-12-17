@@ -23,7 +23,10 @@ from .signs import SignCatalog, SignTracker, _iou as iou
 from .config import resolve_path
 from .state import SharedState
 from .tracker import IouTracker
-from .traffic_light import LightStateTracker, classify_light_color
+from .light_cv import LIGHT_BLOCKERS, LightFinder
+
+SIGN_MODEL_LIGHTS = ("Green Light", "Red Light")      # lớp đèn giao thông trong model biển báo VN
+from .traffic_light import LightStateTracker
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +99,7 @@ class VisionPipeline(threading.Thread):
         self._was_near = False
         self._watch_until = 0.0               # vừa thấy người phía trước -> chưa được bỏ lượt model người
         self._turn = (-1, False)              # (số khung, có chạy model biển không)
+        self._sign_lights: list[tuple] = []   # cột đèn model biển vừa thấy, chuyển cho bộ đọc đèn
         self.matcher = None
         tpl = resolve_path(scfg.get("templates") or "")
         if scfg.get("enabled") and scfg.get("match", True) and tpl and tpl.is_file():
@@ -105,6 +109,7 @@ class VisionPipeline(threading.Thread):
         tl = cfg["traffic_light"]
         self.tl_cfg = tl
         self.light_tracker = LightStateTracker(tl["confirm_frames"])
+        self.lights = LightFinder(tl)       # model AI tìm cột đèn + OpenCV đọc màu mọi khung
 
     def _detector(self, mcfg: dict):
         try:
@@ -157,6 +162,11 @@ class VisionPipeline(threading.Thread):
                 found = [d for d in found if any(iou(d, Detection(*b, 1.0, -1, "")) > .4 for b in self._near)]
             else:
                 found = [d.shifted(x1, y1) for d in self.sign_det(frame[y1:y2, x1:x2])]
+            # model biển có lớp "Green Light" / "Red Light" (chính cột đèn): đưa sang bộ đọc đèn, không phải biển
+            lights = [(d.x1, d.y1, d.x2, d.y2) for d in found if d.label in SIGN_MODEL_LIGHTS]
+            if lights:
+                self._sign_lights = lights
+            found = [d for d in found if d.label not in SIGN_MODEL_LIGHTS]
             dets = check_signs(found, frame, self.catalog)
         else:
             dets = [d for d in coco_dets if d.label == "stop sign"]
@@ -229,21 +239,16 @@ class VisionPipeline(threading.Thread):
             used = time.monotonic() - t0          # máy chậm thì nghỉ lâu hơn, tối đa khoảng 40% một lõi
             time.sleep(max(0.02, 1.5 * used, period - used))
 
-    def _traffic_light(self, frame, dets):
+    def _traffic_light(self, frame, ts, dets=None):
+        """dets: kết quả model đối tượng nếu vừa chạy ở khung này, None nếu không chạy.
+        Trả về (khung + màu để vẽ, màu đèn chính, có kết quả mới) – xem LightFinder."""
         if not self.tl_cfg.get("enabled", True):
-            return [], None
-        H, W = frame.shape[:2]
-        lo, hi = self.tl_cfg["center_band"]
-        boxes, best, best_h = [], None, 0.0
-        for d in dets:
-            if d.label != "traffic light":
-                continue
-            crop = frame[max(0, int(d.y1)):int(d.y2), max(0, int(d.x1)):int(d.x2)]
-            color, _ = classify_light_color(crop)
-            boxes.append(((d.x1, d.y1, d.x2, d.y2), color))
-            if d.h >= self.tl_cfg["min_height_frac"] * H and lo * W <= d.cx <= hi * W and d.h > best_h:
-                best, best_h = color, d.h
-        return boxes, best
+            return [], None, False
+        boxes = None if dets is None else [(d.x1, d.y1, d.x2, d.y2) for d in dets if d.label == "traffic light"]
+        # người, xe model vừa thấy: đốm đỏ/vàng trên đó là áo, mũ, đèn hậu – không phải đèn giao thông
+        blockers = None if dets is None else [(d.x1, d.y1, d.x2, d.y2) for d in dets if d.label in LIGHT_BLOCKERS]
+        extra, self._sign_lights = self._sign_lights, []
+        return self.lights.update(frame, ts, boxes, blockers, extra_boxes=extra)
 
     def run(self):
         seq = -1
@@ -273,8 +278,10 @@ class VisionPipeline(threading.Thread):
             speed = self.gps.speed_kmh()
 
             dets = []
+            ran_objects = False
             if self.obj_det and not self._skip_objects(frame_i, ts):   # lượt bỏ qua: giữ kết quả lần trước
                 dets = self.obj_det(frame)
+                ran_objects = True
                 tracks, hazards, top = [], [], 0
                 if self.collision:
                     hazard_dets = [d for d in dets if d.label in self.groups]
@@ -284,7 +291,11 @@ class VisionPipeline(threading.Thread):
                     hazards, top = self.risk.assess(tracks, frame.shape, speed)
                     self.alerts.on_hazards(hazards, top, speed)
 
-                light_boxes, light = self._traffic_light(frame, dets)
+
+            # đèn giao thông: OpenCV đọc màu mọi khung, không chỉ khung model đối tượng chạy
+            boxes_now, color, fresh = self._traffic_light(frame, ts, dets if ran_objects else None)
+            if fresh:
+                light_boxes, light = boxes_now, color
                 state, prev = self.light_tracker.update(light)
                 if prev is not None:
                     self.alerts.on_light_change(state, prev, speed)

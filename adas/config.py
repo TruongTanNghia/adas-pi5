@@ -36,6 +36,7 @@ DEFAULTS: dict[str, Any] = {
             "conf": 0.35,
             "iou": 0.5,
             "skip_on_sign_frames": False,   # True: lượt chạy model biển thì bỏ model này (máy chậm)
+            "int8": False,              # dùng bản lượng tử hoá <tên>_int8_ncnn_model nếu có (Pi 4 bật sẵn)
         },
         "signs": {
             "enabled": True,
@@ -48,6 +49,7 @@ DEFAULTS: dict[str, Any] = {
             "confirm_hits": 3,
             "confirm_window": 5,
             "instant_conf": None,       # độ tin cậy đủ để xác nhận ngay sau 1 lần thấy (None = tắt)
+            "int8": False,              # dùng bản INT8 nếu có (Pi 4 bật sẵn; tắt/bật theo máy: tools/benchmark.py --int8 --apply)
             "hold_s": 6.0,
             "repeat_s": 30.0,
             "speak_unknown": False,
@@ -146,6 +148,12 @@ DEFAULTS: dict[str, Any] = {
         "min_height_frac": 0.025,
         "center_band": [0.15, 0.85],
         "confirm_frames": 3,
+        # OpenCV (adas/light_cv.py): đọc màu đèn mọi khung trong khung bao model AI vừa thấy; chưa có thì
+        # tự tìm đốm sáng tròn trong vỏ đèn tối, phải lặp lại cùng chỗ `persist` khung mới nhận.
+        # Cảnh tối (độ sáng trung vị < night_v) thì không tự tìm (đèn hậu, chữ neon dễ nhầm), chỉ dùng khung model
+        "opencv": {"enabled": True, "standalone": True, "roi": [0.0, 0.0, 1.0, 0.5],
+                   "min_score": 0.6, "persist": 3, "hold_s": 2.5,
+                   "night_v": 50, "night_standalone": False},
     },
     "gps": {
         "source": "serial",         # serial | sim | none
@@ -231,12 +239,14 @@ DEFAULTS: dict[str, Any] = {
         "pi4": {                    # Raspberry Pi 4: CPU chậm hơn Pi 5 khoảng 2–3 lần
             "models": {
                 # lượt chạy model biển thì bỏ model người/đèn (trừ khi vừa thấy người phía trước)
-                "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320, "skip_on_sign_frames": True},
+                # int8: bản INT8 (models/*_int8_ncnn_model) – nhẹ hơn, độ chính xác gần như bản gốc; lỗi thì tự về bản gốc
+                "objects": {"path": "models/yolo26n_320_ncnn_model", "imgsz": 320, "skip_on_sign_frames": True,
+                            "int8": True},
                 # ~2 s mới có 1 lần suy luận biển -> xác nhận 2 trong 3 lần, hoặc 1 lần nếu model rất chắc
                 "signs": {"path": "models/signs_512x352_ncnn_model", "imgsz": 512, "every_n_frames": 2,
                           "conf": 0.4, "confirm_hits": 2, "confirm_window": 3, "instant_conf": 0.85,
                           "busy_every_n_frames": 3,   # đang có người phía trước: model người được chạy dày hơn
-                          "match_fps": 3, "box_hold_s": 3.0},
+                          "match_fps": 3, "box_hold_s": 3.0, "int8": True},
             },
             "web": {"stream_width": 800, "stream_fps": 10, "jpeg_quality": 65},
         },
@@ -277,13 +287,29 @@ def resolve_path(p: str | os.PathLike | None) -> Path | None:
     return p if p.is_absolute() else (ROOT / p)
 
 
+def int8_variant(path: str) -> str:
+    """models/x_ncnn_model -> models/x_int8_ncnn_model (bản tools/quantize_ncnn.py tạo ra)."""
+    p = str(path).rstrip("/\\")
+    return p[:-len("_ncnn_model")] + "_int8_ncnn_model" if p.endswith("_ncnn_model") else p
+
+
+def local_config_path(cfg_path: Path | None) -> Path | None:
+    """config.local.yaml cạnh config.yaml: chỉnh riêng từng máy, không nằm trong git nên git pull không đụng tới."""
+    return cfg_path.with_name("config.local.yaml") if cfg_path else None
+
+
+def _read_yaml(p: Path | None) -> dict:
+    if p and p.exists():
+        with open(p, "r", encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    return {}
+
+
 def load_config(path: str | os.PathLike | None = None) -> dict:
     cfg_path = resolve_path(path or "config.yaml")
-    user: dict = {}
-    if cfg_path and cfg_path.exists():
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            user = yaml.safe_load(f) or {}
-    cfg = deep_merge(DEFAULTS, user)
+    user = _read_yaml(cfg_path)
+    local = _read_yaml(local_config_path(cfg_path)) if path is None or Path(str(path)).name == "config.yaml" else {}
+    cfg = deep_merge(deep_merge(DEFAULTS, user), local)
 
     # cấu hình riêng theo loại máy (config.yaml -> profiles.pi4 ...) áp lên trên cùng
     board = str(cfg.get("board") or "auto")
@@ -293,6 +319,13 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     prof = (cfg.get("profiles") or {}).get(board)
     if prof:
         cfg = deep_merge(cfg, prof)
+    if local:                                   # chỉnh riêng của máy này đứng trên cả hồ sơ loại máy
+        cfg = deep_merge(cfg, local)
+    for k in ("objects", "signs"):              # bản INT8: chỉ đổi khi đã có thư mục model
+        m = (cfg.get("models") or {}).get(k) or {}
+        q = int8_variant(m.get("path") or "") if m.get("int8") else ""
+        if q and q != m.get("path") and resolve_path(q) and (resolve_path(q) / "model.ncnn.param").exists():
+            m["path"] = q
 
     nav = cfg["navigation"]
     nav["routes_api_key"] = os.environ.get("GOOGLE_ROUTES_API_KEY", nav.get("routes_api_key") or "")

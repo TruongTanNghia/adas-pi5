@@ -245,6 +245,29 @@ từ camera trên xe theo **[training/README.md](training/README.md)** rồi xu�
 | YOLO biển báo (imgsz 640, cách 1 khung) | ~65–90 ms |
 | Piper tổng hợp 1 câu cảnh báo (~3 s âm thanh) | ~0,3–0,6 s (câu cố định được đệm sẵn) |
 
+### 9.1 Model INT8 cho máy yếu (Pi 4)
+
+Repo kèm bản INT8 của hai model (`models/*_int8_ncnn_model`, nhỏ hơn 2–4 lần). Bản INT8 giữ số thực những lớp
+lượng tử hoá làm sai nhiều nhất (đo độ nhạy từng lớp), nên độ chính xác gần như bằng bản gốc:
+biển báo 77/77/67/33 biển đúng (bản gốc 77/77/67/34, biển rộng 480/240/140/90 px); vật thể thấy lại 98%.
+**Pi 4 tự dùng bản INT8** (`profiles.pi4 … int8: true`); bản INT8 nạp lỗi thì tự quay về bản gốc.
+Muốn đo trên chính máy và để máy tự chọn (INT8 chậm hơn bản gốc thì tắt; ghi vào `config.local.yaml`,
+`git pull` không đè):
+
+```bash
+python3 tools/benchmark.py --int8 --apply
+```
+
+Tự tạo lại: `python tools/quantize_ncnn.py models/<model>_ncnn_model` (xem đầu file để biết tuỳ chọn).
+
+### 9.2 Đèn giao thông bằng OpenCV
+
+Model AI thấy cột đèn thì OpenCV đọc màu trong khung đó mọi khung hình (kể cả khung model không chạy).
+Model chưa thấy thì OpenCV tự tìm đốm sáng tròn trong vỏ đèn tối, lặp lại cùng chỗ 3 khung mới nhận, và:
+không nhận đốm nằm trên người / xe model vừa thấy (áo đỏ, mũ, đèn hậu); **ban đêm không tự tìm**
+(đèn hậu, chữ neon trên nền tối giống hệt đèn – thử trên video chạy đêm: 250/1116 khung báo nhầm → 0);
+tự tìm không bao giờ đọc "Đèn xanh, có thể đi". Tham số `traffic_light.opencv` (mặc định ở `adas/config.py`, ghi đè trong `config.yaml`).
+
 ---
 
 ## 10. Cấu trúc thư mục
